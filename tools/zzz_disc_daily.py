@@ -284,6 +284,46 @@ def load_progress() -> list:
         return []
 
 
+def today_tuned(agent: str) -> set[int]:
+    """**今天已经调律过的位号**（BUG-246）。
+
+    ## 为什么需要
+
+    全库原来没有任何「今天做过没有」的判据 —— 「今天」只出现在
+    help 文案和注释里。后果是：**同一天连跑两次 `zzz_disc_daily`，
+    第二次照样给出同样的 targets**，于是：
+
+    · **重复定向调律**：一次定向 = **6 母盘**，而母盘很稀缺
+    · 拆解那步还会把「手动弃置」的盘一起拆掉（不可逆）
+
+    审计实测：连跑两次，两次都给同样的 targets。
+
+    ## 判据
+
+    `disc_progress.json` 每条记录带 `调律位号`（本次调过哪些位号）。
+    这里只取**今天**、**这个角色**的那些位号，按并集返回。
+
+    「今天」用记录里 `ts` 的**日期部分**比 —— 不引入时区换算，
+    因为 `ts` 是本地时间写的，同一天比同一天。
+    """
+    today = time.strftime("%Y-%m-%d")
+    out: set[int] = set()
+    for r in load_progress():
+        if not isinstance(r, dict):
+            continue
+        if r.get("agent") != agent:
+            continue
+        ts = str(r.get("ts") or "")
+        if not ts.startswith(today):
+            continue
+        for x in (r.get("调律位号") or []):
+            try:
+                out.add(int(x))
+            except (TypeError, ValueError):
+                continue
+    return out
+
+
 def append_progress(rec: dict) -> None:
     """追加一条养成记录。
 
@@ -416,6 +456,9 @@ def main() -> int:
     print(f"   目标 28 条（口径B）→ {g}，还差 {gap}")
 
     actions = []
+    # **本次调过哪些位号**（BUG-246）。放函数级而不是 if 块里 ——
+    # 记账那段在块外，要保证变量一定存在（原来靠 `in dir()` 兜底，那是坏味道）。
+    _tuned_now: list[int] = []
 
     # ---- ② 库存评估 ----
     print(f"\n② 库存评估（按潜力排序）")
@@ -564,8 +607,23 @@ def main() -> int:
             except Exception as _e:
                 print(f"   ⚠ 读 plan.json 失败：{_e}，退回当前套装")
 
+        # **今天已经调过哪些位号**（BUG-246）。
+        #
+        # 放在循环外面算一次 —— 循环里每次读 `disc_progress.json`
+        # 是浪费，而且中途自己 append 的记录会让判断变复杂。
+        _tuned_today = today_tuned(args.agent)
+        if _tuned_today:
+            print(f"   （今天已调过 {sorted(_tuned_today)} 号位，会跳过）")
         for _t in _tune["targets"]:
             _slot = _t["slot"]
+            # **今天已经调过这个位号就跳过**（BUG-246）。
+            #
+            # 一次定向 = 6 母盘，而同一天连跑两次 daily 时，
+            # 第二次的 `_t['reason']` 是拿**上一次之后**的快照算的 ——
+            # 大多会给出同一个建议位号，于是白花 6 个母盘。
+            if _slot in _tuned_today:
+                print(f"   {_slot}号位：**今天已经调过**，跳过（避免白花母盘）")
+                continue
             _cur = next((x.get("set") for x in slots if x.get("slot") == _slot), "")
             # **`_cfg` 是 `cfg` 的笔误**（BUG-068）—— 调律那段会 NameError。
             # `cfg = cfg_of(args.agent)` 在上面（读角色配装）。
@@ -598,6 +656,8 @@ def main() -> int:
             #
             # `zzz_tune` 的退出码是准的：成功 0、没等到结果 7（见其 `main()`）。
             if ok_t:
+                # **记下来**：下一轮/晚上的重跑要能看到「今天调过这个位号」（BUG-246）
+                _tuned_now.append(_slot)
                 # **定向只定位置，主词条是随机的**（用户 2026-11-25 指出）。
                 # 一次定向 = 6 母盘，出来主词条错了就是白花。
                 # 所以调完必须重新读一遍，确认主词条对这个角色有用。
@@ -638,6 +698,10 @@ def main() -> int:
         "蓝条": blue2,
         "质量分": total2,
         "动作": actions,
+        # **今天调过的位号** —— `today_tuned()` 靠它判重（BUG-246）。
+        # 放在记录里而不是单独一个文件：历史记录本来就有日期，
+        # 跨天自然失效，不需要额外清理。
+        "调律位号": list(_tuned_now),
         "位号": [{"slot": s["slot"], "set": s.get("set"),
                   "eff": s.get("eff"), "blue": s.get("blue")} for s in slots2],
     }

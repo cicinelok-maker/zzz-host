@@ -9587,3 +9587,64 @@ class TestNoDeadTransitions(unittest.TestCase):
                      ("装备页", "世界"), ("世界", "驱动盘定制"),
                      ("驱动仓库", "世界")):
             self.assertIsNotNone(m._path(a, b), f"{a} -> {b} 规划不出来了")
+
+class TestTodayTunedGuard(unittest.TestCase):
+    """同一天不该**重复定向调律**（BUG-246）。
+
+    ## 病
+
+    全库原来没有任何「今天做过没有」的判据 —— 「今天」只出现在
+    help 文案和注释里。后果是：同一天连跑两次 `zzz_disc_daily`，
+    第二次照样给出同样的 targets。
+
+    **一次定向 = 6 母盘**，而母盘很稀缺。审计实测：连跑两次，
+    两次都给同样的 targets。
+
+    ## 现在
+
+    每条进度记录带 `调律位号`；`today_tuned(agent)` 取**今天 + 这个角色**
+    的并集；调律循环里先查，命中的跳过。
+
+    「今天」用 `ts` 的日期部分比 —— `ts` 是本地时间写的，同一天比同一天，
+    不引入时区换算。
+    """
+
+    def _mod(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import importlib
+        return importlib.import_module("zzz_disc_daily")
+
+    def test_filters_by_day_and_agent(self):
+        import time
+        m = self._mod()
+        today = time.strftime("%Y-%m-%d")
+        yday = time.strftime("%Y-%m-%d",
+                             time.localtime(time.time() - 86400))
+        fake = [
+            {"ts": f"{today} 10:00:00", "agent": "佩洛伊斯", "调律位号": [5]},
+            {"ts": f"{today} 12:00:00", "agent": "佩洛伊斯", "调律位号": [3, "x"]},
+            {"ts": f"{yday} 10:00:00", "agent": "佩洛伊斯", "调律位号": [4]},
+            {"ts": f"{today} 10:00:00", "agent": "苍角", "调律位号": [1]},
+            {"ts": f"{today} 10:00:00", "agent": "佩洛伊斯"},
+        ]
+        old = m.load_progress
+        m.load_progress = lambda: fake
+        try:
+            self.assertEqual(sorted(m.today_tuned("佩洛伊斯")), [3, 5],
+                             "昨天/别人的/坏值没被正确排除")
+            self.assertEqual(sorted(m.today_tuned("苍角")), [1])
+            self.assertEqual(sorted(m.today_tuned("不存在")), [])
+        finally:
+            m.load_progress = old
+
+    def test_guard_is_wired_in(self):
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_disc_daily.py").read_text(encoding="utf-8"))
+        self.assertIn("today_tuned(args.agent)", code,
+                      "调律前没查「今天调过没」")
+        self.assertIn('"调律位号"', code, "进度记录里没写 调律位号")
+        self.assertIn("_tuned_now.append(_slot)", code,
+                      "调律成功了没记下来 —— 下次判不出来")
