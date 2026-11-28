@@ -115,7 +115,13 @@ def main() -> int:
     from pick_agent import select_agent, current_name
     if not select_agent(ui, m, args.agent):
         print(f"  选不中「{args.agent}」（当前「{current_name(vs)}」），中止以免读错人")
-        return 4
+        # **返回 3 = 「选不中角色」，不是 4 = 「到不了界面」**（BUG-029）。
+        #
+        # AGENTS.md 的退出码表：3 选不中角色 / 4 到不了目标界面。
+        # 同一个文件里另一处「选不中」已经 `return 3`（L81），
+        # 这里却给 4 —— 调用方按表判会把「选错人」当成「界面走不到」，
+        # 于是去重试导航，而不是去检查角色名。
+        return 3
     print(f"  已选中「{args.agent}」")
 
     # ---- 角色等级 + 技能等级 ----
@@ -275,109 +281,119 @@ def main() -> int:
         sets[r["set"]] = sets.get(r["set"], 0) + 1
     print("套装构成：" + "、".join(f"{k}×{v}" for k, v in sets.items() if k))
 
-    if args.json:
-        out = BASE / "state" / f"status_{args.agent}.json"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        # 技能等级也要存，zzz_skill_target / zzz_next 要用
-        sk = {}
-        for k, v in (skill_lv.items() if isinstance(skill_lv, dict) else []):
-            sk[k] = v
-        # 打时间戳 —— 三天前读的状态算出来的缺口是错的，但文件看着正常。
-        # 见 core/state.py 的 check_fresh()。
-        from core.state import stamp as _stamp
-        # **下游读的字段必须在这里写全**（RT-REPORT 确认第 1 条 / N-3）。
-        #
-        # 真机实测：文件里只有 agent/total/slots/skills/char_level，
-        # 而 `zzz_who` 读 `blue_total`、`zzz_plan`/`zzz_grind` 读 `unread`，
-        # 于是 `zzz_who` 的「主词条×N」告警**永久失效**，
-        # `zzz_grind` 的进展永远是 `0.0 → 0.0`。
-        #
-        # 而且这不是「旧文件残留」——文件内容三次运行一字不变，
-        # 说明这两个键**从来没被写过**。
-        # **快照有效性标记**（BUG-130）。
-        #
-        # 两种「total=0」在数据上长得一样，含义完全不同：
-        #   丽娜：slots=0（一个都没读到）        ← 读取失败/不完整
-        #   苍角：slots=6，6 个全空位            ← 真的没装盘
-        # 读取方只看 total 分不出来，会把「读取失败」当成「角色没盘」，
-        # 于是 `zzz_who` 报「未毕业」、`zzz_grind` 觉得「没进展」。
-        # **`_valid` 的含义是「这份快照能拿来做决策」**（D5）。
-        #
-        # 原来是 `bool(result) and len(unread) < len(result)`：
-        # 6 个位号只读到 1 个时，result 有 1 条、unread 0 条 -> 判定有效。
-        # 下游于是拿着「只有 1 个位号」的快照算缺口：
-        #   · `zzz_cost` 当全新角色算 5480 电
-        #   · `zzz_who` 报「距毕业 28.0 / ✔ 没有明显缺口」
-        #   · `zzz_grind` 直接排 5 轮
-        #
-        # 现在要求**6 个位号全部读到，且 unread 为空**。
-        _valid = (len(result) == 6) and not unread
-        _payload = {"agent": args.agent, "total": total,
-                    "_valid": _valid,
-                    "_slots_read": len(result),
-                    "blue_total": blue_count,   # 游戏里标蓝的副词条个数
-                    "unread": list(unread),     # 读取失败的位号
-                    "slots": result, "skills": sk,
-                    "char_level": char_lv}
-        # **写前自检**（E13）：契约在写的时候就对一遍，不等读端事后发现。
-        #
-        # 原来 `REQUIRED_STATUS_KEYS` 只在 `check_status_schema`（读端）里用。
-        # 写端漏字段的话，用户要等到下次读才看到「未盘点」——
-        # 而那个提示完全不指向真正的原因。
-        try:
-            from core.state import validate_status as _validate
-            _why = _validate(_payload)
-        except Exception as _e:
-            print(f"  （写前自检跳过：{_e}）")
-            _why = []
-        if _why:
-            print()
-            print(f"  ✘ 内部错误：这份快照不合格，不写出去")
-            for _w in _why:
-                print(f"     · {_w}")
-            print(f"     这是 zzz_status 自己的 bug（不是你的操作问题），")
-            print(f"     请把这段贴给维护者。")
-            return 8
+    # **写盘无条件**（BUG-027）。
+    #
+    # 原来这一整段在 `if args.json:` 里面 —— 于是
+    # `zzz_status 佩洛伊斯`（不加 --json）会**跑满几分钟但什么都不写**。
+    #
+    # 而 `state/status_<agent>.json` 是下游十来个工具的唯一数据源：
+    # `zzz_gap` / `zzz_plan` / `zzz_grind` / `zzz_who` / `zzz_daily` 全读它。
+    # 不写的话它们一律报「还没盘点」，而用户看到的是「我明明跑过了」。
+    #
+    # `--json` 只该控制 **stdout 格式**（上面 L102 那个重定向），
+    # 不该决定「跑完有没有东西留下」。
+    out = BASE / "state" / f"status_{args.agent}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # 技能等级也要存，zzz_skill_target / zzz_next 要用
+    sk = {}
+    for k, v in (skill_lv.items() if isinstance(skill_lv, dict) else []):
+        sk[k] = v
+    # 打时间戳 —— 三天前读的状态算出来的缺口是错的，但文件看着正常。
+    # 见 core/state.py 的 check_fresh()。
+    from core.state import stamp as _stamp
+    # **下游读的字段必须在这里写全**（RT-REPORT 确认第 1 条 / N-3）。
+    #
+    # 真机实测：文件里只有 agent/total/slots/skills/char_level，
+    # 而 `zzz_who` 读 `blue_total`、`zzz_plan`/`zzz_grind` 读 `unread`，
+    # 于是 `zzz_who` 的「主词条×N」告警**永久失效**，
+    # `zzz_grind` 的进展永远是 `0.0 → 0.0`。
+    #
+    # 而且这不是「旧文件残留」——文件内容三次运行一字不变，
+    # 说明这两个键**从来没被写过**。
+    # **快照有效性标记**（BUG-130）。
+    #
+    # 两种「total=0」在数据上长得一样，含义完全不同：
+    #   丽娜：slots=0（一个都没读到）        ← 读取失败/不完整
+    #   苍角：slots=6，6 个全空位            ← 真的没装盘
+    # 读取方只看 total 分不出来，会把「读取失败」当成「角色没盘」，
+    # 于是 `zzz_who` 报「未毕业」、`zzz_grind` 觉得「没进展」。
+    # **`_valid` 的含义是「这份快照能拿来做决策」**（D5）。
+    #
+    # 原来是 `bool(result) and len(unread) < len(result)`：
+    # 6 个位号只读到 1 个时，result 有 1 条、unread 0 条 -> 判定有效。
+    # 下游于是拿着「只有 1 个位号」的快照算缺口：
+    #   · `zzz_cost` 当全新角色算 5480 电
+    #   · `zzz_who` 报「距毕业 28.0 / ✔ 没有明显缺口」
+    #   · `zzz_grind` 直接排 5 轮
+    #
+    # 现在要求**6 个位号全部读到，且 unread 为空**。
+    _valid = (len(result) == 6) and not unread
+    _payload = {"agent": args.agent, "total": total,
+                "_valid": _valid,
+                "_slots_read": len(result),
+                "blue_total": blue_count,   # 游戏里标蓝的副词条个数
+                "unread": list(unread),     # 读取失败的位号
+                "slots": result, "skills": sk,
+                "char_level": char_lv}
+    # **写前自检**（E13）：契约在写的时候就对一遍，不等读端事后发现。
+    #
+    # 原来 `REQUIRED_STATUS_KEYS` 只在 `check_status_schema`（读端）里用。
+    # 写端漏字段的话，用户要等到下次读才看到「未盘点」——
+    # 而那个提示完全不指向真正的原因。
+    try:
+        from core.state import validate_status as _validate
+        _why = _validate(_payload)
+    except Exception as _e:
+        print(f"  （写前自检跳过：{_e}）")
+        _why = []
+    if _why:
+        print()
+        print(f"  ✘ 内部错误：这份快照不合格，不写出去")
+        for _w in _why:
+            print(f"     · {_w}")
+        print(f"     这是 zzz_status 自己的 bug（不是你的操作问题），")
+        print(f"     请把这段贴给维护者。")
+        return 8
 
-        _data = _stamp(_payload)
-        # **原子写**（BUG-064）：写到一半被杀会留下半截 JSON，
-        # 而读取方会把坏 JSON 当成「空状态」，数据凭空消失。
-        from core import atomic as _atomic
-        _atomic.write_json(out, _data)
-        print(f"\n已写入 {out}")
+    _data = _stamp(_payload)
+    # **原子写**（BUG-064）：写到一半被杀会留下半截 JSON，
+    # 而读取方会把坏 JSON 当成「空状态」，数据凭空消失。
+    from core import atomic as _atomic
+    _atomic.write_json(out, _data)
+    print(f"\n已写入 {out}")
 
-        # **顺带更新 `state/agent_elements.json`**（BUG-128）。
-        #
-        # 这份文件原来只有 `_legacy/read_elements.py` 会写，它归档之后
-        # **有 3 个读者、0 个写者** —— 里面是 13 个角色的旧数据，
-        # 而 `zzz_cost` 按它的「等级」算成本、`agent_cfg.element_of` 拿它当属性兜底。
-        # 读者以为在拿当前数据，其实是一份没人维护的陈旧缓存。
-        #
-        # `zzz_status` 本来就**从游戏读到了等级**，属性也从 disc_meta 拿到了 ——
-        # 让它顺手写一份，这份文件就有了真正的产出者。
-        try:
-            from core import atomic as _aw
-            from core.game_cfg import element_of as _eo2
-            _ep = BASE / "state" / "agent_elements.json"
-            _all = {}
-            if _ep.exists():
-                try:
-                    import json as _j
-                    _all = _j.loads(_ep.read_text(encoding="utf-8")) or {}
-                except Exception:
-                    _all = {}
-            if char_lv or _eo2(args.agent):
-                _all[args.agent] = {
-                    "属性": _eo2(args.agent) or (_all.get(args.agent) or {}).get("属性", ""),
-                    "等级": char_lv or (_all.get(args.agent) or {}).get("等级", ""),
-                }
-                _aw.write_json(_ep, _all)
-                print(f"  已更新 agent_elements.json（{args.agent}）")
-        except Exception as _e:
-            print(f"  （更新 agent_elements.json 失败：{_e}）")
-        # **stdout 只留 JSON**（人类文本已经在 stderr 上了）
-        sys.stdout = _real_stdout
-        print(json.dumps(_data, ensure_ascii=False))
+    # **顺带更新 `state/agent_elements.json`**（BUG-128）。
+    #
+    # 这份文件原来只有 `_legacy/read_elements.py` 会写，它归档之后
+    # **有 3 个读者、0 个写者** —— 里面是 13 个角色的旧数据，
+    # 而 `zzz_cost` 按它的「等级」算成本、`agent_cfg.element_of` 拿它当属性兜底。
+    # 读者以为在拿当前数据，其实是一份没人维护的陈旧缓存。
+    #
+    # `zzz_status` 本来就**从游戏读到了等级**，属性也从 disc_meta 拿到了 ——
+    # 让它顺手写一份，这份文件就有了真正的产出者。
+    try:
+        from core import atomic as _aw
+        from core.game_cfg import element_of as _eo2
+        _ep = BASE / "state" / "agent_elements.json"
+        _all = {}
+        if _ep.exists():
+            try:
+                import json as _j
+                _all = _j.loads(_ep.read_text(encoding="utf-8")) or {}
+            except Exception:
+                _all = {}
+        if char_lv or _eo2(args.agent):
+            _all[args.agent] = {
+                "属性": _eo2(args.agent) or (_all.get(args.agent) or {}).get("属性", ""),
+                "等级": char_lv or (_all.get(args.agent) or {}).get("等级", ""),
+            }
+            _aw.write_json(_ep, _all)
+            print(f"  已更新 agent_elements.json（{args.agent}）")
+    except Exception as _e:
+        print(f"  （更新 agent_elements.json 失败：{_e}）")
+    # **stdout 只留 JSON**（人类文本已经在 stderr 上了）
+    sys.stdout = _real_stdout
+    print(json.dumps(_data, ensure_ascii=False))
     print()
     print(log.summary())
     # 兜底恢复 —— 没走写盘分支时 stdout 还指着 stderr

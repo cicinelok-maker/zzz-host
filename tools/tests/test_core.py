@@ -8509,3 +8509,69 @@ class TestEquipRequiresExplicitSlot(unittest.TestCase):
         code = self._code()
         self.assertIn("导航到盘面", code,
                       "--dry 的说明没说它会导航 —— 用户会以为是瞬时的")
+
+class TestStatusWritesUnconditionally(unittest.TestCase):
+    """`zzz_status` 的写盘**不能挂在 `--json` 上**（BUG-027）。
+
+    ## 原来的病
+
+    写盘那一整段在 `if args.json:` 里面，于是：
+
+        python tools/zzz_status.py 佩洛伊斯          # 不加 --json
+
+    **跑满几分钟但什么都不写**。而 `state/status_<agent>.json` 是
+    `zzz_gap` / `zzz_plan` / `zzz_grind` / `zzz_who` / `zzz_daily`
+    的**唯一数据源** —— 它们全部报「还没盘点」。
+
+    用户看到的是「我明明跑过了」。
+
+    `--json` 只该控制 **stdout 格式**，不该决定「跑完有没有东西留下」。
+    """
+
+    def test_write_not_under_json_flag(self):
+        import ast
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "zzz_status.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.If):
+                continue
+            if "json" not in ast.unparse(node.test):
+                continue
+            for sub in ast.walk(node):
+                if (isinstance(sub, ast.Call)
+                        and "write_json" in ast.unparse(sub.func)):
+                    self.fail(f"L{node.lineno} `if {ast.unparse(node.test)}` "
+                              f"里还有 write_json —— 不加 --json 就什么都不写")
+
+
+class TestExitCodesMatchGlobalTable(unittest.TestCase):
+    """「选不中角色」必须是 **3**，不是 4（BUG-029）。
+
+    AGENTS.md 的退出码表：
+
+        3  选不中角色
+        4  到不了目标界面
+
+    `zzz_status` 里两处「选不中」原来一处 3、一处 4 —— 调用方按表判，
+    会把「选错人」当成「界面走不到」，于是去重试导航而不是检查角色名。
+    """
+
+    def test_no_return_4_for_agent_selection(self):
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "zzz_status.py").read_text(encoding="utf-8")
+        lines = src.splitlines()
+        bad = []
+        for n, l in enumerate(lines):
+            if "选不中" in l and not l.strip().startswith("#"):
+                # 往后找 6 行内的 return
+                for k in range(n, min(n + 6, len(lines))):
+                    st = lines[k].strip()
+                    if st.startswith("return "):
+                        if st != "return 3":
+                            bad.append(f"L{k+1}: {st}")
+                        break
+        self.assertEqual(bad, [],
+                         f"「选不中角色」应该 return 3，这些不是：{bad}")

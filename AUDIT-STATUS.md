@@ -59,6 +59,10 @@
 | BUG-247 | `od_material_farm` 清空用户计划 | RT-07：`--plan-only` 不写配置 |
 | BUG-255 | `zzz_status` 把 `disc_color.report` 连调两次 | E14（同 BUG-077） |
 | BUG-146 | `zzz_skill_target` 读「岗位」（7/64 才有） | 已修：`zzz_skill_target.py:89` 改成「先看岗位，没有就用定位」——**64/64 都有定位** |
+| BUG-027 | `status` 只在 `--json` 时写盘 | **2026-11-28 修**：写盘整段（102 行）从 `if args.json:` 里解放出来，无条件写；`--json` 只控制 stdout |
+| BUG-029 | 选不中角色返 4，全局表是 3 | **2026-11-28 修**：`zzz_status` 改 `return 3`（同文件另一处早就是 3），`tools.json` 已重生成 |
+| BUG-046 | 测试全 skip 也打印「✔ 全部通过」 | 已修：`run_tests.py:56-66`，全 skip 时 `return 2` |
+| BUG-110 | `check_config` 致命项只打印仍 exit 0 | 已修：`check_config.py:121-126` 有 `fatal` 计数器 |
 | BUG-208 | `zzz_equip` 三个子命令没预览、`--slot` 默认动 1 号位 | **2026-11-28 修**：`--agent` 已必填（早先）；本次补 `--dry`（不点任何按钮）+ `--slot` 默认改 0，upgrade/equip 不给 --slot 直接 exit 2 |
 
 ### 2.2 需人看（要看逻辑对不对，不是看存不存在）
