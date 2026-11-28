@@ -186,6 +186,25 @@ def main() -> int:
     ap.add_argument("--all", action="store_true")
     args = ap.parse_args()
 
+
+    # **角色名要先校验**（BUG-209）。
+    #
+    # 原来直接把输入当 `disc_meta` 的 key：查不到就落兜底（等级 1），
+    # **输出一张看起来完全正常的表**，而且 exit 0。
+    # 实测 `zzz_cost.py 不存在的角色XYZ` -> 「等级 1 / 电量 5480」。
+    #
+    # 同一套工具里 `zzz_who` 是对的（未知角色 exit 3）——
+    # 这条把另外几个对齐。
+    try:
+        from core.agent_cfg import resolve_agent as _ra
+        _n = _ra(args.agent, allow_unknown=False)
+        if _n != args.agent:
+            print(f"（「{args.agent}」→「{_n}」）")
+            args.agent = _n
+    except Exception as _e:
+        print(f"✘ {_e}")
+        return 3
+
     levels = read_levels()
     names = [args.agent] if args.agent else (sorted(levels) if args.all else [])
     if not names:

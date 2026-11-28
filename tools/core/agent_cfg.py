@@ -162,8 +162,16 @@ def cfg_of(name: str, warn: bool = False, strict: bool = False) -> dict:
     tpl = dict(tpls.get(role) or tpls.get(DEFAULT_ROLE) or {})
 
     # 模板打底，角色自己的字段覆盖
+    #
+    # **`四件套` 也要在列表里**（BUG-230）。docstring 承诺
+    # 「返回的 dict 一定有：定位/有效副词条/次选副词条/主词条/四件套」，
+    # 而这里原来只补了前 **4** 个 —— 角色自己有 `四件套` 时靠下面
+    # 「原样带上」侥幸有，走模板回退时**根本没有这个键**。
+    #
+    # 后果：`zzz_plan.py` 里 `main_set = cfg["四件套"]` 直接 KeyError，
+    # 而且崩在 `Vision()` **之前** —— 连游戏都不用开就能复现。
     out = {}
-    for k in ("定位", "有效副词条", "次选副词条", "主词条"):
+    for k in ("定位", "有效副词条", "次选副词条", "主词条", "四件套"):
         if own.get(k):
             out[k] = own[k]
         elif tpl.get(k):
@@ -175,6 +183,11 @@ def cfg_of(name: str, warn: bool = False, strict: bool = False) -> dict:
             out[k] = v
 
     out["定位"] = own.get("定位") or own.get("岗位") or role
+    # **兜底成空串，别让键缺席**（BUG-230）。
+    # 模板里没有 `四件套` 是正常的（职业模板只描述通用倾向），
+    # 但键必须在 —— 「空」和「缺」对调用方是两件事：
+    # 前者可以判 `if not x`，后者直接 KeyError。
+    out.setdefault("四件套", "")
     out["_来源"] = "角色" if own.get("有效副词条") else "职业模板"
 
     if warn and out["_来源"] == "职业模板":

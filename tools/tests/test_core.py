@@ -9207,3 +9207,59 @@ class TestSubprocessEnvIsOverlaidNotReplaced(unittest.TestCase):
                       / "smoke_test.py").read_text(encoding="utf-8"))
         self.assertIn("{**_os.environ, **one_dragon_env()}", code,
                       "smoke_test 的子进程 env 又不叠加系统环境了")
+
+class TestCfgOfAlwaysHasRequiredKeys(unittest.TestCase):
+    """`cfg_of` 必须永远有 docstring 承诺的那 5 个键（BUG-230）。
+
+    ## 原来的病
+
+    docstring：`返回的 dict 一定有：定位/有效副词条/次选副词条/主词条/四件套`
+
+    而模板回退的循环只写了 **4** 个：
+
+        for k in ("定位", "有效副词条", "次选副词条", "主词条"):
+
+    `四件套` 只在「角色自己配了」时靠下面「原样带上」侥幸存在。
+    走模板回退（未知角色 / 新角色）时**根本没有这个键**。
+
+    后果：`zzz_plan.py` 的 `main_set = cfg["四件套"]` 直接 `KeyError`，
+    而且崩在 `Vision()` **之前** —— 连游戏都不用开就能复现。
+
+    **「空」和「缺」对调用方是两件事**：前者能 `if not x`，后者直接炸。
+    """
+
+    def test_has_all_five_keys(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.agent_cfg import cfg_of
+        for name in ("佩洛伊斯", "不存在的角色XYZ", "苍角"):
+            c = cfg_of(name)
+            for k in ("定位", "有效副词条", "次选副词条", "主词条", "四件套"):
+                self.assertIn(k, c, f"cfg_of({name!r}) 缺 {k}")
+
+
+class TestUnknownAgentExitsThree(unittest.TestCase):
+    """认不出的角色要 **exit 3**，不能编一张表（BUG-209）。
+
+    ## 原来的病
+
+    `zzz_cost` / `zzz_skill_target` 把输入直接当 `disc_meta` 的 key，
+    查不到就落兜底（等级 1），**输出一张看起来完全正常的表**，
+    而且 exit 0。
+
+    实测 `zzz_cost.py 不存在的角色XYZ` -> 「等级 1 / 认证章 74 / 芯片 625 /
+    电量 5480」，exit 0 —— 用户会拿这张表去规划刷本。
+
+    同一套工具里 `zzz_who` 是对的（未知角色 exit 3），这条把其余对齐。
+    """
+
+    def test_cost_and_skill_target_validate(self):
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        for name in ("zzz_cost.py", "zzz_skill_target.py", "zzz_plan.py"):
+            code = _code((root / name).read_text(encoding="utf-8"))
+            self.assertIn("allow_unknown=False", code,
+                          f"{name} 没校验角色名 —— 会编一张假表")
+            self.assertIn("return 3", code,
+                          f"{name} 认不出角色时没返回 3")

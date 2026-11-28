@@ -62,6 +62,8 @@
 | BUG-167 | `smoke_test` 的子进程 env 只有 1~3 个键 | 已修：`smoke_test.py:50` 是 `{**_os.environ, **one_dragon_env()}`，注释点名 BUG-167 |
 | BUG-168 | `zzz_grind` 的 ENV 被第二行覆盖，补齐时环境残缺 | **2026-11-28 修**：`ENV = dict(os.environ)` 后紧跟 `ENV = one_dragon_env()`（第一行是死代码）。改成 `{**os.environ, **one_dragon_env()}` —— 实测 2 个键 → **56 个**，`SYSTEMROOT` / `APPDATA` / `TEMP` / `PATH` 都回来了 |
 | BUG-169 | `check_config` 的子进程 env 是字面量替换 | 已修：`check_config.py:55-60` overlay + PYTHONPATH 为空时 `pop`（注释写清了「空串会让 CWD 进 sys.path」） |
+| BUG-209 | 未知角色不校验：`zzz_cost` / `zzz_skill_target` 凭空编表并 exit 0 | **2026-11-28 修**：两个工具 + `zzz_plan` 都加了 `resolve_agent(..., allow_unknown=False)`，认不出 **exit 3**。实测 `zzz_cost.py 不存在的角色XYZ` 从「exit 0 + 编出等级 1 / 电量 5480」变成「exit 3 + 列出 64 个可用角色」 |
+| BUG-230 | 角色名认不出时 `cfg_of` 没有「四件套」，`zzz_plan` 直接 KeyError | **2026-11-28 修**：根因是 `cfg_of` 的模板循环只补 **4** 个键，漏了 `四件套` —— 而 docstring 承诺 5 个。补进循环 + `setdefault("四件套", "")`。实测错字角色 **exit 3**（原来 `KeyError` exit 1） |
 | BUG-207 | `--json` 三份互相矛盾的清单 | 已修：`tools.json`（`gen_manifest` 解析 AST 得出）和 AGENTS.md 现在**都是同样 6 个**，与实测一致。审计说的 `zzz_auto`（文件不存在）已不在 AGENTS.md；`zzz_daily --json` → exit 2 现在是**有文档说明的行为**，不是矛盾 |
 | BUG-234 | 调律成功判定恒真，把失败文案也算成功 | **2026-11-28 修**：`zzz_disc_daily.py` 改用 `zzz_tune` 的**退出码**（成功 0 / 没等到结果 7）。原来 `"调律获得" in out_t or "定向" in out_t` **两个条件都恒真** —— 失败文案复述了关键词，而 `定向` 在任何 `--slot` 调用里都会打印。`zzz_tune` 的失败文案也改成「没等到结果画面」，不再复述成功关键词 |
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
@@ -109,7 +111,6 @@
 | BUG-006 | `zzz_plan --apply` 无条件返 0 | 有 3 处 `return 0`，要逐条看条件 |
 | BUG-007 | `zzz_level read` 会真晋升 | 387 行，要看 read 路径有没有调晋升 |
 | BUG-094 | `skill_cells` 丢格子身份 | `core/locate.py` 在，要看返回结构 |
-| BUG-209 | `zzz_cost` 对未知角色凭空编成本表 | 要实测未知角色时的行为 |
 | BUG-226 | `--from-targets` 全失败也 exit 0 | 要看 `zzz_daily` 批量分支的 return |
 
 ---
