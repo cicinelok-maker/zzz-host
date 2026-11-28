@@ -54,7 +54,7 @@ SKILLS = {
     "连携技": (1679, 700),
 }
 R_PANEL = (400, 200, 1550, 950)
-R_LVROW = (400, 700, 1400, 800)
+R_LVROW = (400, 700, 1400, 800)   # 未接线（BUG-062）：只定义，代码里没人读
 
 
 def ensure_world(ui: Ui, max_esc: int = 6) -> bool:

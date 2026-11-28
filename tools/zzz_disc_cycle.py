@@ -54,9 +54,17 @@ from core.disc_cfg import THRESHOLDS as _TH# noqa: E402
 from pick_agent import select_agent# noqa: E402
 
 # 实测坐标
-XY_DISMANTLE_ENTRY = (365, 930)
+#
+# ⚠ **下面这两个当前「只定义、没接线」**（BUG-062）：
+#     XY_DISMANTLE_ENTRY  拆解页入口
+#     XY_ABANDONED        已弃置筛选那一项
+#   坐标是真机量出来的，**留着有用**；但改它们**不会改变任何行为** ——
+#   现在的流程走「漏斗 → 找『已弃置』文字 → 点它」（见 `dismantle_all_abandoned`），
+#   不按固定坐标点。
+#   要接线的话：先 `grep XY_DISMANTLE_ENTRY tools/`，确认只有这一行。
+XY_DISMANTLE_ENTRY = (365, 930)      # 未接线（BUG-062）
 XY_FUNNEL = (84, 1031)
-XY_ABANDONED = (1425, 441)
+XY_ABANDONED = (1425, 441)           # 未接线（BUG-062）
 XY_DLG_CONFIRM = (1128, 679)      # 「是否标记为弃置」的确认
 XY_DISMANTLE_BTN = (1716, 900)
 XY_FINAL_CONFIRM = (1107, 644)    # 「选中的驱动盘稀有度包含S级」的确认

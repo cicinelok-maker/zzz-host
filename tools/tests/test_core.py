@@ -10095,3 +10095,73 @@ class TestMcpPreservesExitCodeMeaning(unittest.TestCase):
                          "还有 `return out.strip(), rc != 0` —— 退出码被丢掉了")
         self.assertGreaterEqual(code.count("_tail(rc)"), 3,
                                 "带的返回点不够（应该 3 个）")
+
+#: 「只定义、零使用」的区域常量**现状**（BUG-062，2026-11-28 全仓精查）。
+#:
+#: 这 4 个是真机量出来的坐标，**留着有用**（以后要接线就不用重新量）。
+#: 问题不在于「有死常量」，而在于**改了不生效却不知道** —— 所以：
+#:   · 源码里每一个都标了「未接线（BUG-062）」
+#:   · 这张表把数量钉住：**新增一个就红**
+UNWIRED_REGION_CONSTS = {
+    "anchors.py": ["R_BOTTOM_LEFT", "R_HUNT_TITLE"],
+    "machine.py": ["R_TABS"],
+    "zzz_disc_cycle.py": ["XY_ABANDONED", "XY_DISMANTLE_ENTRY"],
+    "zzz_skill.py": ["R_LVROW"],
+    "zzz_tune.py": ["R_HINT", "R_SETS"],
+    "zzz_wengine.py": ["R_REC_PANEL", "XY_REC_BTN", "XY_REC_CLOSE"],
+}
+
+
+class TestUnwiredConstantsDoNotGrow(unittest.TestCase):
+    """「只定义、零使用」的区域常量**只许减不许增**（BUG-062）。
+
+    ## 为什么留着不删
+
+    这 4 个是真机量出来的坐标（拆解页入口 / 已弃置筛选位置 /
+    详情页底部「推荐」/ 推荐面板关闭）。**测量结果本身有价值** ——
+    删了以后要用还得再量一遍。
+
+    ## 真正的坑是「改了不生效却不知道」
+
+    所以每个都标了「未接线（BUG-062）」，而且这张表把**数量**钉住：
+    新出现一个就红，逼写代码的人当场决定「接线还是删掉」。
+
+    ## 我的第一版误报了 24 个
+
+    只统计**单文件内**的使用次数 —— 而 `core/anchors.py` 的 `R_DETAIL`
+    被 `machine.py` / `flows.py` / 好几个 `zzz_*.py` 引用。
+    跨文件算之后真正零使用的只剩 4 个。
+    """
+
+    def test_count_does_not_grow(self):
+        import re
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        DEF = re.compile(r"^(R_[A-Z0-9_]+|XY_[A-Z0-9_]+|GRID)\s*=\s*[(\[]")
+        # **排除 `_legacy/`**：归档的旧副本里这些常量还在用，
+        # 算进去就永远判不出「现在没人用」。
+        files = [f for f in root.rglob("*.py")
+                 if not f.name.startswith("test") and "_legacy" not in str(f)]
+        # **剥掉注释再数** —— 否则「注释里提到这个名字」会被算成「使用了」。
+        # 我自己就在这 4 个常量上方写了「未接线（BUG-062）」的说明，
+        # 第一版没剥注释，于是它们全被判成「在用」，测试返回空集。
+        texts = {f: "\n".join(l.split("#")[0]
+                              for l in f.read_text(encoding="utf-8",
+                                                   errors="replace").splitlines())
+                 for f in files}
+        dead = {}
+        for f, t in texts.items():
+            for line in t.splitlines():
+                m = DEF.match(line.strip())
+                if not m:
+                    continue
+                name = m.group(1)
+                total = sum(len(re.findall(rf"\b{name}\b", tt))
+                            for tt in texts.values())
+                if total <= 1:
+                    dead.setdefault(f.name, []).append(name)
+        now = {k: sorted(v) for k, v in dead.items()}
+        want = {k: sorted(v) for k, v in UNWIRED_REGION_CONSTS.items()}
+        self.assertEqual(now, want,
+                         f"「只定义不用」的区域常量变了：{now}\n"
+                         f"新增的话：接线，或删掉，或更新这张表并标「未接线」")

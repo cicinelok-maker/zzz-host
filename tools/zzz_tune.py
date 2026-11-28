@@ -71,9 +71,9 @@ from core import Vision, Input, Ui, Journal  # noqa: E402
 from core.machine import Machine  # noqa: E402
 
 R_BOTTOM = (0, 900, 1920, 1080)
-R_SETS = (700, 420, 1700, 900)
+R_SETS = (700, 420, 1700, 900)   # 未接线（BUG-062）：只定义，代码里没人读
 R_TOP = (1000, 100, 1900, 200)
-R_HINT = (900, 700, 1450, 900)
+R_HINT = (900, 700, 1450, 900)   # 未接线（BUG-062）：只定义，代码里没人读
 
 PHONE_BTN = "音像店"
 
