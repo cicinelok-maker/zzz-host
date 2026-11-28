@@ -111,16 +111,23 @@ def run(script: str, args: list[str], timeout: int = 3600) -> tuple[bool, str]:
 
 
 def _cached_int(key: str) -> int:
-    """读 state/resource_cache.json 里的整数。没有返回 -1（表示未知，不是 0）。"""
-    p = BASE / "state" / "resource_cache.json"
-    if not p.exists():
-        return -1
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-        v = d.get(key)
-        return int(v) if isinstance(v, (int, float)) else -1
-    except Exception:
-        return -1
+    """读 `state/resource_cache.json` 里的整数。**太旧/没有一律 -1（未知）**。
+
+    ## 原来完全不看 `ts`（BUG-131）
+
+    ```python
+    d = json.loads(p.read_text(...))
+    return int(d.get(key)) if ... else -1
+    ```
+
+    于是 **22 小时前**的电量被当成现在的 —— 而 `--offline` 的计划
+    （「今天电量够不够刷」）就建立在这个假数字上。
+
+    现在走 `core.state.read_resource_int`，它**先判年龄**（默认 2 小时），
+    过期就返回 -1（未知），不会是 0（那会让「今天不刷」看起来像真结论）。
+    """
+    from core.state import read_resource_int
+    return read_resource_int(key)
 
 
 def _age_text(agent: str) -> str:

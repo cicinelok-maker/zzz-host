@@ -75,6 +75,10 @@
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
 | BUG-158 | MCP 的 `confirm` 不校验类型，`"false"` 被当 true | 已修：`zzz_mcp.py:305-312` 用 `_truthy()` 严格解析，注释点名 BUG-158 |
 | BUG-233 | MCP 收到非 object 的 JSON 崩掉整个服务；坏行静默丢弃 | **2026-11-28 修**：`handle()` 开头 `isinstance(msg, dict)` 不成立就回 **-32600**；`json.loads` 失败回 **-32700**。实测 `echo '[]'` 从「Traceback exit 1」变成规范错误响应、`echo 'not json'` 从「静默 exit 0」变成 Parse error，正常 `initialize` 不受影响 |
+| BUG-131 | `resource_cache` 写了 ts 但读者从不看，22 小时前的电量当现在用 | **2026-11-28 修**：两个读者各有一半毛病 —— `zzz_disc_daily._cached_int` **完全不看 ts**；`zzz_daily` 查了 ts 但用 `"%Y-%m-%dT%H:%M:%S"`（**T**）解析，而 `zzz_resource` 写的是**空格**分隔 → `strptime` 每次抛异常被吃掉 → **缓存对它从来没生效过**，那个「2 小时过期」检查是白写的。现在统一走 `core.state.read_resource_int`（**两种格式都收**，默认 2 小时过期，过期返回 **-1 未知**而不是 0） |
+| BUG-171 | `one_dragon_python()` 找不到时返回空串，13 处直接当 exe 用 | 已修：实测 5 个用它赋 `PY` 的文件**全部有 `if not PY` 守卫**；其余用 `PY = sys.executable`（不会空）。`core/paths.py` 有 `require_python()`（exit 2 + 可操作指引） |
+| BUG-172 | `zzz_disc_train` 的 `ENV_EXTRA` 全仓无赋值，训练第一步就 NameError | 已修：`ENV_EXTRA` 只剩注释里（`zzz_disc_train.py:156` 和 `audit_all.py:46` 都记着「它从来没定义过，已删」） |
+| BUG-100 | `agent_cfg.meta()` 读失败时缓存空表，64 个角色集体静默消失 | 已修：`meta()` 现在读不了就**当场 exit 2**（配置缺失），不再伪装成「这个角色没配置」——那个错方向会把人引去 disc_meta 里加角色 |
 | BUG-182 | AGENTS.md 的退出码表只对 launch/status 成立 | **2026-11-28 修**：表头加了适用范围警告 —— 有 4 个工具（`zzz_equip` / `zzz_tune` / `zzz_wengine`）把 6 当「第 N 步失败」用，**和「需要人工登录」无关**，重试一次通常就过 |
 | BUG-184 | DISC_LOOP.md 的副本→套装表 2 行错且只覆盖 7/15 | **已修 + 加生成式测试**：文档表现在覆盖**全部 15 个副本**，`猎人与忠犬` / `怪兽与怪客` 都对了。新增 `TestDiscLoopDocMatchesCode.test_dungeon_table_matches_disc_meta` —— 对着 `disc_meta.套装副本` 反向核对，对不上就红 |
 | BUG-185 | DISC_LOOP.md 的期望值表 2 个差 1.0，且把核心结论说反了 | **2026-11-28 修**：`3条3/3` 7.00→**6.00**、`3条2/3` 5.00→**4.00**；结论从「3条全中高于4条3/4」改成「**4 条初始严格优于 3 条初始**」。错因：把 3 条的有效率当成 `3/3=1.0`，而代码用 **`/4.0`**（第 4 个词条位始终存在）+ 少一次强化。加生成式测试对着 `rolls_remaining()` 重算 |

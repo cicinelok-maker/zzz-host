@@ -246,3 +246,88 @@ def check_fresh(data: dict, kind: str = "status", label: str = "") -> bool:
         return False
     return True
 
+
+# ============================================================ 资源缓存
+#
+# **`resource_cache.json` 的读取只留这一份实现**（BUG-131）。
+#
+# 原来两个读者各写一套，各有各的毛病：
+#
+# · `zzz_daily._cached_battery()` —— 查了 `ts`，但用 `"%Y-%m-%dT%H:%M:%S"`
+#   （带 **T**）解析，而 `zzz_resource.py` 写的是 `"%Y-%m-%d %H:%M:%S"`
+#   （**空格**）→ `strptime` 每次都抛 ValueError → `except` 吃掉 → 返回 -1。
+#   **缓存对它从来没生效过**，那个过期检查是白写的。
+#
+# · `zzz_disc_daily._cached_int()` —— **完全不看 `ts`**。
+#   22 小时前的电量被当成现在的，`--offline` 计划建立在假数据上。
+#
+# 现在统一在这里，`ts` 用**两种格式都收**的解析。
+
+#: 资源缓存多久算过期（秒）。
+#:
+#: 电量 6 分钟回 1 点，2 小时能差 20 点 —— 足够改变「今天该不该刷本」的结论。
+RESOURCE_CACHE_MAX_AGE = 7200
+
+
+def _parse_ts(ts: str) -> float:
+    """解析缓存里的 `ts`，**`T` 分隔和空格分隔都收**。
+
+    返回 `epoch 秒`；解析不了返回 `0.0`。
+    """
+    import time as _t
+    t = (ts or "").strip()[:19]
+    if not t:
+        return 0.0
+    for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return _t.mktime(_t.strptime(t, fmt))
+        except ValueError:
+            continue
+    return 0.0
+
+
+def read_resource_cache(max_age: float = RESOURCE_CACHE_MAX_AGE) -> dict:
+    """读 `state/resource_cache.json`。
+
+    返回 `{键: 值}`，并额外带两个说明字段：
+
+    · `_age_s`   这份缓存多少秒前写的（解析不了 ts 就是 `None`）
+    · `_stale`   `True` = 太旧了，**不该拿它做决策**
+
+    **读不到 / 太旧时返回的 dict 里所有真实键都是缺失的** ——
+    调用方用 `.get(k)` 会拿到 `None`，而不是「0 或 -1 这种看起来像真值的东西」。
+    这是有意的：`battery=0` 会让「今天不刷」看起来像真的判断结果。
+    """
+    import time as _t
+    p = BASE / "state" / "resource_cache.json"
+    if not p.exists():
+        return {"_age_s": None, "_stale": True}
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return {"_age_s": None, "_stale": True}
+    if not isinstance(d, dict):
+        return {"_age_s": None, "_stale": True}
+    ts = d.get("_ts") or d.get("ts") or ""
+    t0 = _parse_ts(ts)
+    out = dict(d)
+    if not t0:
+        out["_age_s"] = None
+        out["_stale"] = True
+        return out
+    age = _t.time() - t0
+    out["_age_s"] = age
+    out["_stale"] = age > max_age
+    return out
+
+
+def read_resource_int(key: str, max_age: float = RESOURCE_CACHE_MAX_AGE) -> int:
+    """读缓存里的某个整数。**太旧 / 读不到一律返回 -1（未知）**，不是 0。"""
+    d = read_resource_cache(max_age)
+    if d.get("_stale"):
+        return -1
+    v = d.get(key)
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return -1

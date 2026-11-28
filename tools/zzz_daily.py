@@ -198,19 +198,14 @@ def _cached_battery() -> int:
         import json as _j
         import time as _t
         from pathlib import Path as _P
-        cache = _P(BASE) / "state" / "resource_cache.json"
-        if not cache.exists():
-            return -1
-        d = _j.loads(cache.read_text(encoding="utf-8"))
-        batt = int(d.get("battery", -1))
-        ts = d.get("_ts") or d.get("ts") or ""
-        if batt < 0 or not ts:
-            return -1
-        # 超过 2 小时当作过期（电量 6 分钟回 1 点，2 小时能差 20 点）
-        t0 = _t.mktime(_t.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S"))
-        if abs(_t.time() - t0) > 7200:
-            return -1
-        return batt
+        # **走共享实现**（BUG-131）。
+        #
+        # 原来这里自己解析 `ts`，格式写的是 `"%Y-%m-%dT%H:%M:%S"`（带 **T**），
+        # 而 `zzz_resource.py` 写的是 `"%Y-%m-%d %H:%M:%S"`（**空格**）——
+        # `strptime` 每次都抛 ValueError，被 `except` 吃掉返回 -1。
+        # **缓存对它从来没生效过**，那个「2 小时过期」的检查是白写的。
+        from core.state import read_resource_int as _rri
+        return _rri("battery")
     except Exception:
         return -1
 

@@ -9850,3 +9850,73 @@ class TestDiscLoopDocMatchesCode(unittest.TestCase):
                       "结论又写反了 —— 4条3/4=6.75 高于 3条3/3=6.00")
         self.assertNotIn("「3条全中」期望高于", doc,
                          "那句被推翻的结论还在")
+
+class TestResourceCacheFreshness(unittest.TestCase):
+    """资源缓存**两种 ts 格式都要认**，过期要判得出来（BUG-131）。
+
+    ## 病
+
+    两个读者各有一半毛病：
+
+    **`zzz_disc_daily._cached_int`** —— **完全不看 `ts`**。
+    22 小时前的电量被当成现在的，`--offline` 的计划
+    （「今天电量够不够刷」）建立在这个假数字上。
+
+    **`zzz_daily`** —— 查了 `ts`，但用 `"%Y-%m-%dT%H:%M:%S"`（带 **T**）
+    解析，而 `zzz_resource.py` 写的是 `"%Y-%m-%d %H:%M:%S"`（**空格**）：
+
+        ValueError: time data '2026-11-28 20:56:23' does not match
+                    format '%Y-%m-%dT%H:%M:%S'
+
+    `except` 吃掉 → 返回 -1 → **缓存对它从来没生效过**，
+    那个「2 小时过期」的检查是白写的。
+
+    ## 现在
+
+    `core.state.read_resource_cache / read_resource_int` 是唯一实现，
+    `ts` **两种格式都收**，过期返回 **-1（未知）而不是 0** ——
+    `battery=0` 会让「今天不刷」看起来像真的判断结果。
+    """
+
+    def test_parses_both_formats(self):
+        import sys
+        import pathlib
+        import time
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.state import _parse_ts
+        for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+            ts = time.strftime(fmt)
+            self.assertGreater(_parse_ts(ts), 0,
+                               f"格式 {fmt!r} 解析不了")
+
+    def test_stale_detected(self):
+        import sys
+        import pathlib
+        import time
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.state import _parse_ts
+        old = time.strftime("%Y-%m-%d %H:%M:%S",
+                            time.localtime(time.time() - 86400))
+        t0 = _parse_ts(old)
+        self.assertGreater(t0, 0)
+        self.assertGreater(time.time() - t0, 7200,
+                           "24 小时前应该判成过期")
+
+    def test_bad_ts_returns_zero_not_crash(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.state import _parse_ts
+        for bad in ("", "nonsense", None, "2026-13-45 99:99:99"):
+            self.assertEqual(_parse_ts(bad or ""), 0.0)
+
+    def test_readers_share_implementation(self):
+        """两个读者都要走共享实现，不许各写一套。"""
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        for name in ("zzz_disc_daily.py", "zzz_daily.py"):
+            code = _code((root / name).read_text(encoding="utf-8"))
+            self.assertIn("read_resource_int", code,
+                          f"{name} 又自己解析缓存了")
+            self.assertNotIn('strptime(ts[:19], "%Y-%m-%dT%H:%M:%S")', code,
+                             f"{name} 又用带 T 的格式解析了")
