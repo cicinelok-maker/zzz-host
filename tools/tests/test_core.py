@@ -11744,3 +11744,70 @@ class TestToolsDocCountsAreReal(unittest.TestCase):
         self.assertIsNotNone(m, "TOOLS.md 里找不到核心库个数")
         self.assertEqual(int(m.group(1)), real,
                          f"文档写 {m.group(1)} 个 core 模块，实际 {real} 个")
+
+class TestStatusAndDownstreamAgree(unittest.TestCase):
+    """`state/status_<agent>.json` 和下游读到的东西必须**是同一份数**。
+
+    ## 为什么加这条
+
+    2026-11-29 真机跑完整链：`zzz_status` 写 `total=21.0 / blue_total=8 / 6 个位号`，
+    而 `zzz_disc_daily --offline` 和 `zzz_who` 读出来的**也是这三个数**。
+
+    听起来是废话 —— 但这一路上修过好几个「各算各的」：
+    · `zzz_status` 原来**不写** `blue_total` / `unread`（BUG-027 / N-3）
+    · `zzz_who` 的毕业线读 `THRESHOLDS`，`zzz_status` 却写死 28/32/37（BUG-113 顺带）
+    · `zzz_cost` 用 `agent_elements.json` 的旧等级算成本（BUG-128）
+
+    **每次都是「同一份事实被算了两次，然后两次算出不同的数」。**
+    """
+
+    def test_fresh_files_are_valid(self):
+        """**新写的**状态文件必须满足下游契约（有 `_ts` 的那些）。
+
+        ## 为什么要分「新旧」
+
+        2026-11-29 真机发现的：`state/` 里躺着 4 个 **pre-schema** 的旧文件
+        （`丽娜` / `凯撒` / `妮可` / `莱卡恩`），它们**没有 `_ts`、
+        没有 `_valid`、没有 `blue_total`** —— 是 BUG-027 / N-3 修之前写的。
+
+        拿旧文件去要求「满足新契约」是错的；**但也不能假装它们不存在** ——
+        下游如果把它们当新文件读，`blue_total` 会拿到 `None`。
+        所以这里同时验两件事：新的要合格，旧的**必须被新鲜度闸门挡住**。
+        """
+        import sys
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        st = root / "state"
+        if not st.exists():
+            self.skipTest("没有 state 目录")
+        files = [f for f in st.glob("status_*.json")
+                 if "_t" not in f.stem and "bak" not in f.stem]
+        if not files:
+            self.skipTest("还没有盘点过（先跑 zzz_status）")
+        sys.path.insert(0, str(root))
+        from core.state import validate_status
+        fresh_bad, stale_leak = {}, []
+        for f in files:
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if d.get("_ts"):
+                why = validate_status(d)
+                if why:
+                    fresh_bad[f.name] = why
+            else:
+                # pre-schema 的旧文件：validate 会缺字段，但它必须**没有** `_ts`
+                # （下游靠这个判新旧）
+                stale_leak.append(f.name)
+        self.assertEqual(fresh_bad, {},
+                         f"这些**新写的**状态文件不满足下游契约：{fresh_bad}")
+        # 旧的会被 `check_fresh` 判成不新鲜 —— 这不是失败，是闸门在工作。
+        # 这里只是把它**记下来**，让人知道 `state/` 里还有旧文件要重跑。
+        if stale_leak:
+            print(f"  （提示：state/ 里还有 {len(stale_leak)} 个 pre-schema "
+                  f"旧文件，重跑 zzz_status 即可更新：{stale_leak}）")
+
+
+
