@@ -30,7 +30,12 @@ def main() -> int:
             print(f"    {m}")
         print()
         print("  做法（二选一）：")
-        print("    1 复制 config.example.json 成 config.json，改成本机路径")
+        # **文件名别指错**（BUG-136）：要复制的是 `paths.example.json`
+        # -> `paths.json`。原来写「复制 config.example.json 成 config.json」——
+        # 而 `.gitignore` 里是 `paths.json` / `config.local.json`，
+        # **没有 `config.json`**（那个是发布包里的成本/权重配置）。
+        # 照原来那句话做会**覆盖掉真实的 config.json**。
+        print("    1 复制 paths.example.json 成 paths.json，改成本机路径")
         print("    2 设环境变量 ONE_DRAGON_HOME / GAME_EXE")
         return 1
 

@@ -11271,3 +11271,53 @@ class TestNoFeishuInShippedCode(unittest.TestCase):
                     break
         self.assertEqual(bad, [],
                          f"项目代码不该引用飞书（它不是项目功能）：{bad}")
+
+class TestStateSchemaCoversRealFiles(unittest.TestCase):
+    """`tools.json` 的 `state_schema` 要覆盖代码**实际用的** state 文件（BUG-140）。
+
+    ## 病
+
+    `SCHEMA` 只声明了 **3 个**（`status_<agent>` / `plan` / `disc_progress`），
+    而代码实际引用 **21 种**。
+
+    外部 agent 照着 `tools.json` 写集成，会以为只有 3 个文件 ——
+    剩下的（电量缓存 / 刷本日志 / 核心技 / 音擎 / 材料表…）它一个都不知道。
+
+    ## 现在
+
+    `SCHEMA` 21 项，每一段都标了 `_writer`（谁写它）——
+    因为「**有读无写**」是这一类最常见的问题。
+    """
+
+    def test_schema_count(self):
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        tj = root / "tools.json"
+        if not tj.exists():
+            self.skipTest("没有 tools.json")
+        ss = json.loads(tj.read_text(encoding="utf-8")).get("state_schema") or {}
+        self.assertGreaterEqual(len(ss), 20,
+                                f"state_schema 只有 {len(ss)} 项 —— "
+                                "代码实际用的 state 文件远不止这些")
+
+    def test_every_entry_says_who_writes_it(self):
+        """每一项都该有 `_writer` 或明确的唯一写者（AGENTS.md 里写明的那种）。"""
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        tj = root / "tools.json"
+        if not tj.exists():
+            self.skipTest("没有 tools.json")
+        ss = json.loads(tj.read_text(encoding="utf-8")).get("state_schema") or {}
+        # 这三个是早期条目，写者已经在 AGENTS.md 里点明
+        WHITELIST = {"state/status_<agent>.json", "state/plan.json",
+                     "state/disc_progress.json"}
+        bad = []
+        for k, v in ss.items():
+            if k in WHITELIST:
+                continue
+            if not isinstance(v, dict) or "_writer" not in v:
+                bad.append(k)
+        self.assertEqual(bad, [],
+                         f"这些条目没说清谁写它（会变成「有读无写」）：{bad}")
