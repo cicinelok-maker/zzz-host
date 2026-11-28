@@ -10498,3 +10498,78 @@ class TestDocCharacterCountMatches(unittest.TestCase):
         self.assertEqual(bad, [],
                          "文档里的角色数和 disc_meta 对不上（要么改文档，"
                          "要么说清「这是账号角色数」）：\n  " + "\n  ".join(bad))
+
+#: 同名开关在哪些工具里含义不同 —— **现状快照**（BUG-210~217）。
+#:
+#: 这些不是 bug，是**历史形成的方言**：改名会破坏现有命令，
+#: 所以 `AGENTS.md` 里列了一张表说明真实语义。
+#:
+#: 这张快照的作用是**只许减不许增**：新加一个同名不同义的开关就红，
+#: 逼写代码的人当场决定「换个名字还是写进 AGENTS.md」。
+CLI_DIALECTS = {
+    "--times": {"od_material_farm.py", "zzz_core.py", "zzz_level.py",
+                "zzz_tune.py", "zzz_wengine.py"},
+    "--max": {"zzz_daily.py", "zzz_skill.py"},
+    "--slot": {"zzz_convert.py", "zzz_equip.py", "zzz_tune.py"},
+    "--slots": {"zzz_disc_cycle.py", "zzz_disc_train.py"},
+    "--dry": {"zzz_equip.py", "zzz_tune.py"},
+    "--dry-run": {"publish_github.py", "zzz_agent_plan.py"},
+    # `--level` 在 od_material_farm 是「挑战等级」、在 zzz_equip 是「盘等级」——
+    # 完全两件事。见 AGENTS.md 的表。
+    "--level": {"od_material_farm.py", "zzz_equip.py"},
+}
+
+
+class TestCliDialectsDoNotGrow(unittest.TestCase):
+    """同名方言**只许减不许增**（BUG-210~217）。
+
+    ## 为什么留着不改名
+
+    `--times` 在 6 个工具里是 5 种含义（调律倍率 / 强化次数 / 升级次数 /
+    刷几圈 / 刷几次本）。**改名会破坏所有现有命令和文档**，
+    而它们各自在自己那个工具里是合理的。
+
+    ## 真正的坑是「看名字猜」
+
+    所以 `AGENTS.md` 里有一张表写清每个工具的真实语义；
+    这里把**名单**钉住：新加一个同名不同义的就红。
+    """
+
+    def _scan(self):
+        import ast
+        import pathlib
+        from collections import defaultdict
+        root = pathlib.Path(__file__).resolve().parent.parent
+        opts = defaultdict(set)
+        for f in sorted(root.rglob("*.py")):
+            if "_legacy" in str(f) or f.name.startswith("test"):
+                continue
+            try:
+                tree = ast.parse(f.read_text(encoding="utf-8",
+                                              errors="replace"))
+            except SyntaxError:
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                if getattr(node.func, "attr", None) != "add_argument":
+                    continue
+                if not node.args or not isinstance(node.args[0], ast.Constant):
+                    continue
+                nm = node.args[0].value
+                if isinstance(nm, str) and nm.startswith("-"):
+                    opts[nm].add(f.name)
+        return opts
+
+    def test_no_new_dialects(self):
+        opts = self._scan()
+        self.assertTrue(opts, "一处 add_argument 都没扫到 —— 守卫在空转")
+        grew = {}
+        for flag, known in CLI_DIALECTS.items():
+            now = opts.get(flag, set())
+            if now - known:
+                grew[flag] = sorted(now - known)
+        self.assertEqual(grew, {},
+                         f"这些开关跑到新的工具里了：{grew}\n"
+                         f"要么换个名字，要么写进 AGENTS.md 的语义表 "
+                         f"并更新 CLI_DIALECTS")

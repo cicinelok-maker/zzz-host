@@ -82,6 +82,57 @@ python tools/zzz_daily.py <agent> --run         # 5 真跑
 
 共享实现在 `tools/core/cli.py`，40 个工具都用它。
 
+### 同名开关的语义（**别看名字猜**）
+
+有几个开关在**不同工具里含义不同**（BUG-210~217 量出来的）。改名会破坏
+现有命令，所以这里把真实语义列清楚 —— 照着表用。
+
+**`--times`：6 个工具、5 种默认值，单位都不一样**
+
+| 工具 | `--times` 的含义 | 默认 |
+|---|---|---|
+| `zzz_tune.py` | **调律倍率**（×1 省母盘 / ×10 一次多点） | 10 |
+| `zzz_wengine.py` | 音擎**强化几次** | 20 |
+| `zzz_level.py` | **升级几次** | 5 |
+| `zzz_core.py` | 核心技**刷几圈** | 1 |
+| `od_material_farm.py` | **刷几次本** | 2 |
+
+**`--slot` vs `--slots`：单复数不是笔误，是两件事**
+
+| 开关 | 含义 | 出现在 |
+|---|---|---|
+| `--slot N` | **一个**位号（1~6） | `zzz_convert` / `zzz_equip` / `zzz_tune` |
+| `--slots 1,2,3` | **一串**位号 | `zzz_disc_cycle` / `zzz_disc_train` |
+
+**`--dry` vs `--dry-run`：同一件事两个名字**
+
+| 名字 | 出现在 |
+|---|---|
+| `--dry` | `zzz_equip` / `zzz_tune` |
+| `--dry-run` | `publish_github` / `zzz_agent_plan` |
+
+`--max` 也有两种意思：`zzz_daily --max` = **最多跑几个角色**（0=不限），
+`zzz_skill --max` = **每个技能最多升几级**。
+
+**`--level` 更是两件完全不同的事**
+
+| 工具 | `--level` 的含义 |
+|---|---|
+| `od_material_farm.py` | 副本的**挑战等级**（如「默认等级」/ 高阶） |
+| `zzz_equip.py` | **优先选这个等级的盘**（`-1` = 不限） |
+
+**角色名：位置参数和 `--agent` 两种写法都有**
+
+| 写法 | 工具数 | 例子 |
+|---|---|---|
+| 位置参数 `<agent>` | 15 个 | `zzz_status.py 佩洛伊斯` |
+| `--agent <名字>` | 12 个 | `zzz_equip.py --agent 佩洛伊斯 show` |
+
+**同一条命令里混用会报错** —— 有的工具**只认**位置参数（`zzz_status` /
+`zzz_daily` / `zzz_disc_daily`），有的**只认** `--agent`（`zzz_equip` /
+`zzz_convert` / `zzz_core` / `zzz_level` / `zzz_skill` / `zzz_wengine`）。
+拿不准就跑 `--help` 看一眼，别照别的工具的习惯套。
+
 ### 哪些工具有副作用
 
 **标了 `destructive: true` 的会真的改游戏数据**（花电量、花材料、换盘、拆解）：
