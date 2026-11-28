@@ -75,6 +75,16 @@
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
 | BUG-158 | MCP 的 `confirm` 不校验类型，`"false"` 被当 true | 已修：`zzz_mcp.py:305-312` 用 `_truthy()` 严格解析，注释点名 BUG-158 |
 | BUG-233 | MCP 收到非 object 的 JSON 崩掉整个服务；坏行静默丢弃 | **2026-11-28 修**：`handle()` 开头 `isinstance(msg, dict)` 不成立就回 **-32600**；`json.loads` 失败回 **-32700**。实测 `echo '[]'` 从「Traceback exit 1」变成规范错误响应、`echo 'not json'` 从「静默 exit 0」变成 Parse error，正常 `initialize` 不受影响 |
+| BUG-055 | `zzz_skill --max` 全文件无引用 | 已修：`zzz_skill.py:247-253` 有「`--max` 现在真的生效了（BUG-055）」的说明 + 按 `--max` 循环（升一级 → 回格子 → 重开面板看够不够），不再是只点一次「确定」 |
+| BUG-056 | `zzz_who --ready/--graduated` 被 `args.agent` 短路 | 已修：`zzz_who.py:585-590` 现在**明说**「指定了角色，`--ready` 这个过滤不生效」并给出两条正确命令，不再静默按详情走 |
+| BUG-057 | `--train-n` 只影响文案，不控制块数 | 已修：`zzz_disc_daily.py:609-611` 把 `args.train_n` 真的传成 `--limit` |
+| BUG-060 | `rolls_from_value` 的 `is_pct` 从未使用 | 已修：`disc_stats.py:104-141` 有「`is_pct` 现在**真的用上了**（BUG-060）」；`pool` 按 `(k in PCT_NAMES) == bool(is_pct)` 过滤 |
+| BUG-066 | 指纹写盘非原子 | 已修：`core/fingerprint.py:101-102` 走 `atomic.write_json` |
+| BUG-067 | `disc_progress` 坏 JSON 静默当空 | 已修：`zzz_disc_daily.py:266-278` —— 非空但读不了就**先改名备份 `.corrupt`**，报出来再按空继续 |
+| BUG-070 | `disc_main.report()` 引用未定义的 `summarize` | 已修：`summarize` 只剩注释里（记着「全文件没有定义 —— 调用就 NameError」），代码已不引用 |
+| BUG-072 | `emit()` 默认 `enabled=True`，与 docstring 相反 | 已修/不存在：`core/journal.py` 里已没有 `emit` |
+| BUG-073 | `zzz_resource` 的 subparsers 是 `required=True` | 已修：`required=False`（原注释就写着「`required=True` 让这条命令直接 exit 2」） |
+| BUG-078 | `od_material_farm` 里 `args.patrol` 应为 `patrol_name` | 已修：`--patrol` 是**真实注册的参数**（`od_material_farm.py:118`），L43 `patrol_name = args.patrol_type or args.patrol` 是**正确的优先级**；L45-51 的注释描述的是旧 bug。L359 用 `getattr` 兜底 |
 | BUG-159 | MCP 的 stdout 没设 UTF-8，Windows 管道下 `_send` 中文直接崩 | 已修（间接）：`zzz_mcp.py` 有 `from core.paths import ...`，而 `core/__init__.py:37` 调 `_fix_console_encoding()`（reconfigure 成 utf-8 + errors=replace）。实测 `PYTHONIOENCODING=gbk` 下发 `tools/list`（响应含中文描述）**exit 0 正常** |
 | BUG-160 | MCP 把 0~8 退出码压成 `rc!=0`，`6「叫人来」`的语义在边界消失 | **2026-11-28 修**：MCP 返回值只有「文本 + 布尔」，0~9 的语义一到边界就没了 —— 客户端分不出「需要人登录」和「一般失败」（前者重试一百次没用，后者重试常过）。加 `_EXIT_MEANING`（11 个码）+ `_tail(rc)`，把**退出码的含义写进返回文本**（文本是 MCP 唯一的富通道），3 个返回点都带上 |
 | BUG-222 | 「预览」路径写文件，而且写的是下游要读的那个文件 | 已修/未复现：扫了所有 `if args.(dry\|preview\|plan)` 分支往后 12 行，**没有一处**写文件 |
