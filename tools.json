@@ -108,7 +108,9 @@
    "cmd": "python tools/explain_crit.py",
    "args": [],
    "json_output": false,
-   "exit_codes": [],
+   "exit_codes": [
+    0
+   ],
    "purpose": "全歪判定逻辑 + 全中判定，用真实数据展示",
    "outputs": [],
    "requires": [],
@@ -462,6 +464,7 @@
    "json_output": false,
    "exit_codes": [
     0,
+    1,
     2,
     5
    ],
@@ -739,7 +742,8 @@
    "exit_codes": [
     0,
     3,
-    4
+    4,
+    15
    ],
    "purpose": "驱动盘训练循环：升级 → 读词条 → 判断留/弃",
    "outputs": [],
@@ -857,6 +861,7 @@
    "json_output": true,
    "exit_codes": [
     0,
+    1,
     4
    ],
    "purpose": "通用养成链条：指名 → 读缺口 → 排副本 → 出计划",
@@ -1069,7 +1074,8 @@
    "args": [],
    "json_output": false,
    "exit_codes": [
-    0
+    0,
+    124
    ],
    "purpose": "MCP 服务器：把这套 CLI 工具暴露给任何 MCP 客户端（DSH / Claude / Cursor…）",
    "outputs": [],
@@ -1241,9 +1247,11 @@
    "json_output": false,
    "exit_codes": [
     0,
+    1,
     4,
     5,
-    6
+    6,
+    7
    ],
    "purpose": "音像店调律（纯键鼠，走手机入口，支持定向分区）",
    "outputs": [],

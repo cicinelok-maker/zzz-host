@@ -225,7 +225,23 @@ def scan_tool(p: pathlib.Path) -> dict | None:
     # 扫不出来。所以 META 可以显式覆盖。
     codes = meta.get("exit_codes")
     if not codes:
-        codes = sorted({int(x) for x in re.findall(r"return (\d)\b", s)})
+        # **`return A if ... else B` 里的 B 也要算**（BUG-201）。
+        #
+        # 原来只有 `re.findall(r"return (\d)\b", s)` ——
+        # `zzz_tune.py` 那行 `return 0 if ok else 7` 只抓到 `0`，
+        # 于是 `tools.json` 声明 `[0,4,5,6]` 而代码**真的会返 7**。
+        #
+        # 顺手把 `\d` 改成 `\d+`：`124`（超时）这种多位数原来只取第一位。
+        _codes = set()
+        for _line in s.splitlines():
+            _line = _line.split("#")[0]
+            for _m in re.finditer(r"\breturn\s+(\d+)\b", _line):
+                _codes.add(int(_m.group(1)))
+            # 三元式：`return A if ... else B`
+            if " if " in _line and " else " in _line:
+                for _m in re.finditer(r"\belse\s+(\d+)\b", _line):
+                    _codes.add(int(_m.group(1)))
+        codes = sorted(_codes)
     return {
         "name": name,
         "cmd": f"python tools/{p.name}",
