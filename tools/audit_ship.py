@@ -259,7 +259,28 @@ def main() -> int:
         return 1
     print("✔ 干净副本完全可用（模拟别人的机器）")
     print("=" * 74)
-    shutil.rmtree(tmp, ignore_errors=True)
+    # **删不掉要说出来，不能吞掉**（BUG-180）。
+    #
+    # 原来是 `shutil.rmtree(tmp, ignore_errors=True)` ——
+    # `ignore_errors=True` 把「删不掉」和「删掉了」变成同一件事。
+    #
+    # 删不掉的原因基本只有一个：**还有进程占着这个目录**
+    # （比如某个子进程没退干净、或者资源管理器/杀软正开着里面的文件）。
+    # 那种情况下：
+    #   · 临时目录会一直留着（%TEMP% 里堆一堆 zzz_ship_*）
+    #   · 而**跑的人完全不知道** —— 它会以为自己这次干净收尾了
+    #
+    # 所以改成捕获 + 说明。**失败不该让整轮验收变红**（清理不是验收项），
+    # 但**必须让人知道有事没做完**。
+    try:
+        shutil.rmtree(tmp)
+    except OSError as e:
+        print()
+        print(f"  ⚠ 临时副本删不掉：{e}")
+        print(f"    目录还在：{tmp}")
+        print("    多半是有进程还占着它（子进程没退干净 / 杀软正开着里面的文件）。")
+        print("    这不影响本次验收结论，但**下次会多一个 zzz_ship_* 目录**。")
+        print("    确认没有 zzz_ship_ 开头的进程在跑之后，手动删掉即可。")
     return 0
 
 

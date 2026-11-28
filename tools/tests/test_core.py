@@ -11869,3 +11869,50 @@ class TestAuditScannersExcludeSamples(unittest.TestCase):
                          "审计工具自己不该被扫")
         self.assertFalse(should_scan("tools/_legacy/zzz_auto.py"),
                          "归档目录不该被扫")
+
+class TestAuditShipDoesNotSwallowCleanup(unittest.TestCase):
+    """`audit_ship` 删临时副本时**不许** `ignore_errors=True`（BUG-180）。
+
+    ## 病
+
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    把「删不掉」和「删掉了」变成同一件事。
+
+    删不掉的原因基本只有一个：**还有进程占着那个目录**（子进程没退干净、
+    或者杀软正开着里面的文件）。那种情况下临时目录会一直留着
+    （`%TEMP%` 里堆一堆 `zzz_ship_*`），**而跑的人完全不知道** ——
+    它会以为自己这次干净收尾了。
+
+    ## 现在
+
+    捕获 `OSError` 并打印「删不掉 + 目录还在 + 多半有进程占着 + 怎么处理」。
+    **失败不该让整轮验收变红**（清理不是验收项），但**必须让人知道**。
+
+    ## 这条测试守什么
+
+    `audit_ship.py` 里不许出现 `ignore_errors=True` 的 `rmtree`。
+    """
+
+    def test_no_ignore_errors_rmtree(self):
+        import ast as _ast
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "audit_ship.py").read_text(encoding="utf-8")
+        tree = _ast.parse(src)
+        bad = []
+        for node in _ast.walk(tree):
+            if not isinstance(node, _ast.Call):
+                continue
+            fn = node.func
+            name = getattr(fn, "attr", "")
+            if name != "rmtree":
+                continue
+            for kw in node.keywords:
+                if kw.arg == "ignore_errors" and isinstance(
+                        kw.value, _ast.Constant) and kw.value.value is True:
+                    bad.append(node.lineno)
+        self.assertEqual(bad, [],
+                         f"这些地方用 `ignore_errors=True` 删临时副本：第 {bad} 行。\n"
+                         f"删不掉通常意味着**还有进程占着目录** —— "
+                         f"吞掉它等于让人不知道 %TEMP% 在涨。")
