@@ -10948,3 +10948,61 @@ class TestMcpDailyRunGuards(unittest.TestCase):
         self.assertGreater(i_run, 0, "找不到 --run")
         self.assertLess(i_guard, i_run,
                         "rc0 检查跑在 --run 后面了 —— 那时已经晚了")
+
+class TestMcpSchemaIsHonest(unittest.TestCase):
+    """MCP 的 `inputSchema` 不能自相矛盾，描述不能说谎（BUG-227）。
+
+    ## 两处
+
+    **① `required` 和 `default` 并存。**
+    4 个工具（`zzz_read_status` / `zzz_plan` / `zzz_daily_plan` / `zzz_daily_run`）
+    的 `agent` 同时是「必填」和「有默认值」—— 这两件事互相矛盾：
+    必填就不会用默认，有默认就不该必填。
+
+    而 `agent` 确实有默认（`ZZZ_AGENT` > `config.json` 的 `default` > 内置默认），
+    所以该去掉的是 `required`。
+
+    **② 描述说「结构化 JSON」，实际返回文本。**
+    MCP 的 `tools/call` 回的是 `{"type": "text", "text": "..."}` ——
+    再「结构化」也只是字符串。三个工具的描述里写着「结构化 JSON」，
+    客户端可能真去 `json.loads()` 然后就炸了。
+    """
+
+    def _tools(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import zzz_mcp
+        return zzz_mcp.TOOLS
+
+    def test_no_required_with_default(self):
+        bad = []
+        for t in self._tools():
+            sch = t.get("inputSchema") or {}
+            req = set(sch.get("required") or [])
+            for k, v in (sch.get("properties") or {}).items():
+                if k in req and isinstance(v, dict) and "default" in v:
+                    bad.append(f"{t['name']}.{k}")
+        self.assertEqual(bad, [],
+                         f"这些参数同时「必填」和「有默认值」：{bad}")
+
+    def test_no_fake_json_claim(self):
+        bad = [t["name"] for t in self._tools()
+               if "结构化 JSON" in (t.get("description") or "")]
+        self.assertEqual(bad, [],
+                         f"这些工具说返回 JSON，实际返回文本：{bad}")
+
+    def test_tool_count_matches_docstring(self):
+        """文件头写的工具个数要和 `TOOLS` 的实际长度一致（BUG-166 的回潮守卫）。"""
+        import sys
+        import re
+        import pathlib
+        p = pathlib.Path(__file__).resolve().parent.parent / "zzz_mcp.py"
+        src = p.read_text(encoding="utf-8")
+        m = re.search(r"只暴露\s*(\d+)\s*个", src) or re.search(r"(\d+)\s*个工具", src[:3000])
+        if not m:
+            self.skipTest("文件头没写个数")
+        sys.path.insert(0, str(p.parent))
+        import zzz_mcp
+        self.assertEqual(int(m.group(1)), len(zzz_mcp.TOOLS),
+                         "文件头写的工具个数和实际不一致")

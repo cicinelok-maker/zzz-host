@@ -97,30 +97,33 @@ TOOLS = [
     ),
     _tool(
         "zzz_read_status",
-        "读角色当前养成状态（结构化 JSON）：6 个位号的套装/等级/主词条/"
+        "读角色当前养成状态（**返回文本摘要**；完整结构在 state/status_<角色>.json，那才是 JSON）：6 个位号的套装/等级/主词条/"
         "副词条/有效值 + 主词条判定 + 质量分 + 技能等级。",
         {"agent": {"type": "string",
                    "description": "角色名，如 XXX（见 zzz_list_agents）",
                    "default": _DEFAULT_AGENT}},
-        ["agent"],
+        # `agent` 有默认值（`ZZZ_AGENT` > config 的 default > 内置默认），
+        # 所以**不放进 required** —— 否则「必填」和「有默认」互相矛盾（BUG-227）。
     ),
     _tool(
         "zzz_read_resource",
-        "读当前资源（结构化 JSON）：电量 / 上限 / 母盘数。",
+        "读当前资源（**返回文本摘要**）：电量 / 上限 / 母盘数。",
     ),
     _tool(
         "zzz_plan",
-        "算 4+2 最优换装方案（结构化 JSON）。主词条不适合角色的盘会被排除。"
+        "算 4+2 最优换装方案（**返回文本表格**；方案同时写进 state/plan.json）。主词条不适合角色的盘会被排除。"
         "只出方案，不换装。",
         {"agent": {"type": "string", "default": _DEFAULT_AGENT}},
-        ["agent"],
+        # `agent` 有默认值（`ZZZ_AGENT` > config 的 default > 内置默认），
+        # 所以**不放进 required** —— 否则「必填」和「有默认」互相矛盾（BUG-227）。
     ),
     _tool(
         "zzz_daily_plan",
         "今天的养成计划（纯文本）：盘点 / 缺口 / 电量规划 / 动作建议。"
         "不动游戏数据，安全。",
         {"agent": {"type": "string", "default": _DEFAULT_AGENT}},
-        ["agent"],
+        # `agent` 有默认值（`ZZZ_AGENT` > config 的 default > 内置默认），
+        # 所以**不放进 required** —— 否则「必填」和「有默认」互相矛盾（BUG-227）。
     ),
     _tool(
         "zzz_daily_run",
@@ -136,7 +139,8 @@ TOOLS = [
             "skip": {"type": "string", "default": "",
                      "description": "跳过的步骤，逗号分隔：wengine,level,skill,core,disc,farm"},
         },
-        ["agent"],
+        # `agent` 有默认值（`ZZZ_AGENT` > config 的 default > 内置默认），
+        # 所以**不放进 required** —— 否则「必填」和「有默认」互相矛盾（BUG-227）。
     ),
     _tool(
         "zzz_scan_roster",

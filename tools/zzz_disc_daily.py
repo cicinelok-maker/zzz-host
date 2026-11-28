@@ -626,10 +626,23 @@ def main() -> int:
             try:
                 import json as _j
                 _pd = _j.loads(_pp.read_text(encoding="utf-8"))
-                for _it in (_pd.get("plan") or []):
-                    if _it.get("slot") and _it.get("set"):
-                        _plan_sets[int(_it["slot"])] = _it["set"]
-                print(f"   目标套装（来自 zzz_plan）：{_plan_sets}")
+                # **`plan.json` 要校验是哪个角色的**（BUG-253）。
+                #
+                # 它是 `zzz_plan <某个角色>` 的**输出**，`_pd["agent"]` 记着
+                # 那份方案是为谁算的。而这里原来**直接拿 `plan` 里的套装名**用 ——
+                # 换角色跑时读到的是**上一个角色的方案**。
+                #
+                # 后果：`用错套装 = 6 个母盘白花`（下一行注释就写着这句）。
+                _pd_agent = (_pd.get("agent") or "").strip()
+                if _pd_agent and _pd_agent != agent:
+                    print(f"   ⚠ plan.json 是「{_pd_agent}」的方案，"
+                          f"不是「{agent}」的 —— 不用它的套装")
+                    print(f"     要重新出方案：python tools/zzz_plan.py {agent}")
+                else:
+                    for _it in (_pd.get("plan") or []):
+                        if _it.get("slot") and _it.get("set"):
+                            _plan_sets[int(_it["slot"])] = _it["set"]
+                    print(f"   目标套装（来自 zzz_plan）：{_plan_sets}")
             except Exception as _e:
                 print(f"   ⚠ 读 plan.json 失败：{_e}，退回当前套装")
 
