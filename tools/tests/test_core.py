@@ -8694,3 +8694,69 @@ class TestSlotMapExcludesEngineByDistance(unittest.TestCase):
         m = S.slot_map(vs)
         self.assertIn(2, m, "满级驱动盘被误当成音擎排除了")
         self.assertIn(6, m)
+
+class TestPathAvoidsGhostStates(unittest.TestCase):
+    """路径规划不能拿「没有锚点的状态」当跳板（BUG-020）。
+
+    `TRANSITIONS` 里有 9~10 个状态名，`ANCHORS` 里没有任何一条会产出它们
+    （`代理人培训` / `智能弃置面板` / `音擎回收` …）。走到它们之后
+    `_at()` 永远确认不了 —— 因为压根没有判据。
+
+    所以它们不能当**中间站**：一旦规划成「A → 幽灵 → B」，`go_to` 会在
+    幽灵那步反复重试到超时，上层看到的是「到不了界面」。
+
+    目标本身是幽灵的情况由 `go_to` 开头那段拦（RT-04）。
+    """
+
+    def _m(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.machine import Machine
+        return Machine.__new__(Machine)
+
+    def test_paths_do_not_cross_ghosts(self):
+        import sys
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        sys.path.insert(0, str(root))
+        from core.machine import TRANSITIONS
+        from core import anchors
+        known = {a.name for a in anchors.ANCHORS} | {"世界"}
+        ghost = {t.dst for t in TRANSITIONS} - known
+        self.assertTrue(ghost, "居然没有幽灵状态了？那这条测试该删")
+        m = self._m()
+        for src, dst in (("世界", "养成指南"), ("代理人列表", "世界"),
+                         ("装备页", "世界"), ("调律结果", "装备页"),
+                         ("世界", "驱动盘定制")):
+            p = m._path(src, dst)
+            self.assertIsNotNone(p, f"{src} -> {dst} 应该还能规划")
+            crossed = [t.dst for t in p[:-1] if t.dst in ghost]
+            self.assertEqual(crossed, [],
+                             f"{src} -> {dst} 经过了幽灵状态 {crossed}")
+
+
+class TestAnchorForbiddenWordsAreInsideRegion(unittest.TestCase):
+    """锚点的排除词必须落在**它自己的区域里**（BUG-021）。
+
+    `Anchor("代理人列表", (0, 0, 1920, 400), ..., forbidden=("DRIVER", ...))`
+    —— 而 `DRIVER` 是音擎槽的标签，挂在 y≈620。**区域只到 400**，
+    所以这条排除永远命中不了，等于没写。
+
+    **一个永远不会触发的守卫比没有更糟**：读代码的人会以为
+    「DRIVER 出来就被挡住了」。
+    """
+
+    def test_no_forbidden_word_outside_its_region(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import anchors
+        # 已知落在 y≈620 的音擎标签
+        FAR = {"DRIVER"}
+        bad = []
+        for a in anchors.ANCHORS:
+            r = a.region
+            if r[3] < 620 and FAR & set(getattr(a, "forbidden", ()) or ()):
+                bad.append(f"{a.name} 区域 y0~{r[3]}，却把 {sorted(FAR)} 当排除词")
+        self.assertEqual(bad, [], "\n  ".join(bad))

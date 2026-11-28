@@ -695,8 +695,26 @@ class Machine:
 
     def _path_bfs(self, src: str, dst: str,
                   wildcard: bool) -> list[Transition] | None:
-        """BFS 本体。`wildcard=False` 时不走 `*→X` 边。"""
+        """BFS 本体。`wildcard=False` 时不走 `*→X` 边。
+
+        **也不把「没有锚点的状态」当跳板**（BUG-020）。
+
+        `TRANSITIONS` 里有 10 个状态名，`ANCHORS` 里没有任何一条会产出它们
+        （`仓库任意` / `代理人培训` / `智能弃盘面板` …）。走到它们之后
+        `_at()` 永远确认不了 —— 因为压根没有判据。
+
+        所以它们不能当路径上的**中间站**：一旦规划成「A → 幽灵 → B」，
+        `go_to` 会在幽灵那步反复重试到超时，上层看到的是「到不了界面」。
+
+        **目标本身**是幽灵的情况由 `go_to` 开头那段拦（RT-04），不在这里管 ——
+        这里只负责别把它塞进路径中间。
+        """
         from collections import deque
+        try:
+            from . import anchors as _A
+            _known = {a.name for a in _A.ANCHORS} | {"世界"}
+        except Exception:
+            _known = set()
         if src == dst:
             return []
         q = deque([[]])
@@ -708,6 +726,9 @@ class Machine:
                 if not wildcard and tr.src == "*":
                     continue          # 第一遍：不碰通配边
                 if tr.src not in (cur, "*"):
+                    continue
+                # 幽灵状态不许当中间站（目标除外）
+                if _known and tr.dst != dst and tr.dst not in _known:
                     continue
                 if tr.dst in seen and tr.dst != dst:
                     continue
