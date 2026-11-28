@@ -68,7 +68,19 @@ class Ui:
             self._singleton = _atomic.acquire_singleton(_lock, "驱动游戏")
 
         import live
-        live.foreground(self.vs.win)
+        # **抢前台的返回值不能丢**（BUG-032）。
+        #
+        # 原来直接 `live.foreground(...)` —— 抢不到也往下走，
+        # 于是「截图截到的是遮挡物」，而后面每一步都基于那张图判断。
+        # `Vision._ensure_foreground` 每次抓帧也会再抢一次并检查，
+        # 但**那一步失败时它只返回旧帧**，调用方看不出根因。
+        #
+        # 这里抢一次并明确告警：抢不到多半是别的程序全屏独占 / 有弹窗
+        # 抢焦点 / 游戏以更高权限运行 —— 用户看到这句话就知道该关什么。
+        if not live.foreground(self.vs.win):
+            print("⚠ 抢不到前台 —— 后面截到的可能是别的窗口")
+            print("  常见原因：别的程序全屏独占 / 有弹窗抢焦点 / 游戏权限更高")
+            print("  工具会继续，但如果一直判不出界面，先手动把游戏窗口点出来。")
         # 抢前台之后游戏有焦点切换 + 淡入动画。固定 sleep(0.3) 不够 ——
         # 第一帧常常是过渡画面，describe() 会判成「未知界面」，
         # 而 reset_to_world 拿到「未知」就会立刻按 ESC，
