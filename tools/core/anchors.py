@@ -12,7 +12,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .vision import Region
+# **`Region` 只是类型别名，不该在 import 时拉进 PIL/numpy**（BUG-105 的第二半）。
+#
+# 这个文件顶部有 `from __future__ import annotations` —— 所有注解都是**字符串**，
+# 运行时不需要真的 `Region` 对象。而原来 `from .vision import Region` 是**顶层**，
+# 于是 `import core.anchors` 实测要 **282 ms**（基线 37 ms），
+# 全花在「为了一个类型别名去初始化 OCR 后端」上。
+#
+# 改成只在类型检查时导入 —— 运行行为一点不变。
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .vision import Region
 from .locate import R_SKILL_ROW as _R_SKILL_ROW, SKILL_LEVEL_PAT as _SKILL_LEVEL_PAT
 
 # ---------- 常用区域 ----------

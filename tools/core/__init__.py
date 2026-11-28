@@ -78,13 +78,55 @@ _fix_console_encoding()
     if anchors.is_(vs, "驱动仓库"):
         txt = vs.text((1400, 180, 1910, 960))
 """
-from .vision import Vision, Region
-from .input import Input
-from .ui import Ui
-from .journal import Journal
-from .progress import Progress
-from . import anchors, vocab, flows, recovery
-from .machine import Machine, TRANSITIONS
+# **懒加载**（BUG-105）。
+#
+# 原来这七行是**顶层 import** —— 于是 `import core` 会立刻拉进
+# PIL / numpy / onnxruntime，实测 **359 ms**（基线 `import sys` 才 34 ms）。
+#
+# 更糟的是**连累子模块**：`import core.anchors` 要先跑完这个 `__init__`，
+# 所以它也是 **348 ms** —— 明明 `anchors` 自己只需要 OCR 的**文字**接口。
+#
+# 用 PEP 562 的模块级 `__getattr__` 改成按需：
+#   · `from core import Vision`   仍然可用（第一次访问时才 import）
+#   · `import core; core.Ui`       仍然可用
+#   · `from core import *`         仍然可用（靠 `__all__`）
+#
+# **只留两件事在 import 时做**：控制台编码修正、建运行时目录 ——
+# 它们是「无论如何都该生效」的，而且很便宜。
+_LAZY = {
+    "Vision": (".vision", "Vision"),
+    "Region": (".vision", "Region"),
+    "Screen": (".vision", "Vision"),   # 兼容旧名字
+    "Input": (".input", "Input"),
+    "Ui": (".ui", "Ui"),
+    "Journal": (".journal", "Journal"),
+    "Progress": (".progress", "Progress"),
+    "Machine": (".machine", "Machine"),
+    "TRANSITIONS": (".machine", "TRANSITIONS"),
+    "anchors": (".anchors", None),
+    "vocab": (".vocab", None),
+    "flows": (".flows", None),
+    "recovery": (".recovery", None),
+}
+
+__all__ = sorted(_LAZY)
+
+
+def __getattr__(name):
+    """PEP 562：`core.X` 第一次被访问时才真的 import。（BUG-105）"""
+    import importlib as _il
+    ent = _LAZY.get(name)
+    if ent is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    mod_name, attr = ent
+    mod = _il.import_module(mod_name, __name__)
+    val = mod if attr is None else getattr(mod, attr)
+    globals()[name] = val          # 缓存：下次直接命中，不走这里
+    return val
+
+
+def __dir__():
+    return sorted(list(globals()) + list(_LAZY))
 
 
 # ===== 运行时目录 =====
@@ -107,7 +149,9 @@ def _ensure_runtime_dirs() -> None:
 
 _ensure_runtime_dirs()
 
-Screen = Vision   # 兼容旧名字
+# `Screen` 是 `Vision` 的旧名字 —— 它现在在 `_LAZY` 里，
+# `core.Screen` 和 `core.Vision` 指向同一个类，且都按需加载。
+# （原来是模块级一句 `Screen = Vision`，`Vision` 不 eager 之后直接 `NameError`。）
 
 __all__ = [
     "Vision", "Input", "Ui", "Region", "Screen",

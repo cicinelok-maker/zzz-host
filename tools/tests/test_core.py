@@ -12046,3 +12046,74 @@ class TestGraduationNumbersHaveOneSource(unittest.TestCase):
                          f"`disc_meta.毕业标准` 里又有数字了：{nums}\n"
                          f"那里曾经写着 26.5/30/36（而代码用 28/32/37）—— "
                          f"**同一份事实放两处就会这样**。数字只放 THRESHOLDS。")
+
+class TestCoreImportsAreLazy(unittest.TestCase):
+    """`import core` **不该**拉进 OCR 后端（BUG-105）。
+
+    ## 病
+
+    `core/__init__.py` 原来有七行**顶层** import，于是 `import core`
+    立刻拉进 PIL / numpy / onnxruntime。实测：
+
+        import sys            37 ms   基线
+        import core          359 ms   ← 5.4 倍
+        import core.anchors  348 ms   ← **被 __init__ 连累**
+
+    最后那条最要命：`anchors` 自己只需要 OCR 的**文字**结果，
+    连它都要先初始化一遍后端。
+
+    ## 修法
+
+    PEP 562 的模块级 `__getattr__` —— `from core import Vision` 照样能用，
+    但**第一次访问时才 import**。只有两件事留在 import 时做：
+    控制台编码修正、建运行时目录（都便宜，且必须无条件生效）。
+
+    另外 `anchors.py` 的 `from .vision import Region` 也改成 `TYPE_CHECKING` ——
+    `Region` 只是个类型别名，而文件顶部有 `from __future__ import annotations`，
+    注解都是字符串，**运行时根本不需要它**。
+
+    ## 实测
+
+        import core           359 -> 66 ms
+        import core.anchors   348 -> 100 ms
+    """
+
+    def test_import_core_pulls_no_heavy_backend(self):
+        """子进程里 `import core` 之后，`sys.modules` 不该有 OCR 后端。"""
+        import subprocess
+        import sys
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        code = ("import sys; sys.path.insert(0, 'tools'); import core; "
+                "heavy = [m for m in ('numpy', 'PIL', 'onnxruntime') "
+                "if m in sys.modules]; print(','.join(heavy))")
+        r = subprocess.run([sys.executable, "-c", code], cwd=str(root),
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=120)
+        self.assertEqual(r.returncode, 0, f"import core 失败：{r.stderr[:200]}")
+        got = (r.stdout or "").strip()
+        self.assertEqual(got, "",
+                         f"`import core` 拉进了这些重依赖：{got}\n"
+                         f"它们只在真要用 `Vision` 时才需要 —— 用 `__getattr__` 懒加载。")
+
+    def test_lazy_names_are_reachable(self):
+        """懒加载不等于「拿不到」—— 常用名字全都能访问到。"""
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import core
+        for name in ("Vision", "Input", "Ui", "anchors", "Machine",
+                     "Journal", "Progress", "Region", "TRANSITIONS"):
+            self.assertTrue(hasattr(core, name), f"core.{name} 拿不到")
+        self.assertIs(core.Screen, core.Vision,
+                      "core.Screen 应该是 core.Vision 的旧名字")
+
+    def test_dir_covers_lazy_names(self):
+        """`dir(core)` 要包含懒加载的名字（IDE / 补全 / `from core import *` 用）。"""
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import core
+        d = set(dir(core))
+        for name in ("Vision", "Input", "Ui", "Machine", "anchors"):
+            self.assertIn(name, d, f"dir(core) 里没有 {name}")
