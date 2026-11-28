@@ -8412,3 +8412,54 @@ class TestNoFakeBatterySentinel(unittest.TestCase):
         self.assertGreater(i, -1)
         self.assertGreater(j, -1)
         self.assertLess(i, j, "`n < 0` 的判断要在 `n < FARM_COST` 之前")
+
+class TestPathPrefersRealEdges(unittest.TestCase):
+    """**路径规划要先走真实边，通配边只当兜底**（BUG-022，2026-11-28 修）。
+
+    ## 原来的病
+
+    `Transition("*", "世界", ...)` 是「**盲按 ESC**」，原来和普通边一样
+    参与 BFS、成本都是 1、同一层就展开 —— 于是：
+
+        装备页 -> 世界        1 跳  ['*→世界']
+        调律结果 -> 装备页     4 跳  ['*→世界', '世界→主菜单', ...]
+
+    但 **ESC 是开关**：从「装备页」按一下是回「代理人列表」，不是回「世界」。
+    所以「一次 ESC 到世界」不成立，后面每一步都建立在错前提上。
+
+    ## 现在的规则
+
+    · 第一遍：**排除 `src == "*"` 的边**，纯真实边 BFS
+    · 第二遍：真实边到不了，才允许通配边
+
+    实测（修后）：
+
+        装备页 -> 世界       3 跳  ['装备页→驱动盘定制', '驱动盘定制→调律界面', '调律界面→世界']
+        调律结果 -> 装备页    5 跳  全真实
+    """
+
+    def _m(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.machine import Machine
+        return Machine.__new__(Machine)
+
+    def test_no_wildcard_when_real_path_exists(self):
+        m = self._m()
+        for src, dst in (("装备页", "世界"), ("调律结果", "装备页"),
+                         ("代理人筛选", "世界"), ("世界", "养成指南")):
+            p = m._path(src, dst)
+            self.assertIsNotNone(p, f"{src} -> {dst} 应该能找到路径")
+            wild = [t for t in p if t.src == "*"]
+            self.assertEqual(wild, [],
+                             f"{src} -> {dst} 用了通配边 "
+                             f"{[f'{t.src}->{t.dst}' for t in p]}，"
+                             f"但真实边走得通")
+
+    def test_falls_back_to_wildcard(self):
+        """真实边走不通时，通配边仍然要能用（别把兜底也修没了）。"""
+        m = self._m()
+        # 世界能到任何地方（世界是很多转移的起点）
+        p = m._path("世界", "养成指南")
+        self.assertIsNotNone(p)

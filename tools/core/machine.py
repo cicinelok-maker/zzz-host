@@ -667,16 +667,46 @@ class Machine:
 
     # ---------- 路径规划 ----------
     def _path(self, src: str, dst: str) -> list[Transition] | None:
-        """BFS 找最短转移路径"""
+        """BFS 找最短转移路径。
+
+        ## **通配边 `*→X` 是最后一层，不是 1 成本边**（BUG-022，2026-11-28 修）
+
+        `Transition("*", "世界", ...)` 是「**盲按 ESC**」。它原来和普通边一样
+        参与 BFS、成本都是 1、而且在 `TRANSITIONS` 里排在后面也会被
+        同一层展开 —— 于是：
+
+            装备页 -> 世界      规划成 `*→世界`（盲按一下 ESC）
+            调律结果 -> 装备页   规划成 `*→世界 → 世界→主菜单 → …`（4 跳）
+
+        但 **ESC 是开关**：从「装备页」按一下 ESC 是回「代理人列表」，
+        不是回「世界」。所以「一次 ESC 到世界」根本不成立，
+        后续每一步都建立在错的前提上。
+
+        正确做法是**优先走真实退栈边**，只有在真实边走不通时才用通配边兜底：
+
+        · 第一遍：**排除 `src == "*"` 的边**，纯真实边 BFS
+        · 第二遍：真实边到不了，才允许通配边
+
+        比「给通配边设成本 99」好 —— BFS 没有成本概念，硬塞一个
+        只会让代码看起来支持加权而实际上不支持。
+        """
+        return (self._path_bfs(src, dst, wildcard=False)
+                or self._path_bfs(src, dst, wildcard=True))
+
+    def _path_bfs(self, src: str, dst: str,
+                  wildcard: bool) -> list[Transition] | None:
+        """BFS 本体。`wildcard=False` 时不走 `*→X` 边。"""
         from collections import deque
         if src == dst:
             return []
-        q = deque([[ ]])
+        q = deque([[]])
         seen = {src}
         while q:
             path = q.popleft()
             cur = src if not path else path[-1].dst
             for tr in TRANSITIONS:
+                if not wildcard and tr.src == "*":
+                    continue          # 第一遍：不碰通配边
                 if tr.src not in (cur, "*"):
                     continue
                 if tr.dst in seen and tr.dst != dst:
