@@ -9920,3 +9920,67 @@ class TestResourceCacheFreshness(unittest.TestCase):
                           f"{name} 又自己解析缓存了")
             self.assertNotIn('strptime(ts[:19], "%Y-%m-%dT%H:%M:%S")', code,
                              f"{name} 又用带 T 的格式解析了")
+
+class TestHelpIsSideEffectFree(unittest.TestCase):
+    """每个工具的 `--help` 必须 **exit 0 且不改 `state/`**（BUG-200）。
+
+    ## 实测抓到的两个
+
+    **`audit_ship.py`** —— 压根没有 argparse，`--help` 被无视，
+    直接跑整套验证（复制发布集 + 逐个 import + 跑全套自检）。
+    **实测 60 秒都没跑完**。一个 `--help` 应该是零副作用的，这是 CLI 基本约定。
+
+    **`smoke_test.py`** —— 同样没有 argparse，SMOKE 循环在**模块级**。
+    `--help` 会跑完 20+ 个工具，其中 `filter_terms.py`
+    **重写 `state/filter_options.json`** —— 「看帮助」改了状态文件。
+
+    ## 这里的判据
+
+    · 只测**真的声明了 argparse** 的工具（`_Parser(` 或 `ArgumentParser(`）——
+      没声明的工具 `--help` 本来就不是给它的参数
+    · 退出码必须 0
+    · 跑之前后 **`state/` 的文件 mtime 必须完全一致**
+    """
+
+    def test_help_zero_side_effects(self):
+        import pathlib
+        import subprocess
+        import sys
+        import unittest
+        root = pathlib.Path(__file__).resolve().parent.parent
+
+        def _snapshot():
+            d = root / "state"
+            if not d.exists():
+                return {}
+            return {p.name: p.stat().st_mtime_ns
+                    for p in d.iterdir() if p.is_file()}
+
+        tools = []
+        for t in sorted(root.glob("*.py")):
+            src = t.read_text(encoding="utf-8", errors="replace")
+            if "_Parser(" in src or "argparse.ArgumentParser(" in src:
+                tools.append(t)
+        if not tools:
+            self.skipTest("没有声明 argparse 的工具")
+
+        before = _snapshot()
+        bad = []
+        for t in tools:
+            try:
+                r = subprocess.run([sys.executable, "-u", str(t), "--help"],
+                                   capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace",
+                                   timeout=90)
+                rc = r.returncode
+            except subprocess.TimeoutExpired:
+                rc = "TIMEOUT"
+            if rc != 0:
+                bad.append(f"{t.name}: exit={rc}")
+        after = _snapshot()
+        changed = sorted(set(before) ^ set(after)) + \
+            sorted(k for k in before if k in after and before[k] != after[k])
+        self.assertEqual(bad, [], f"这些工具的 --help 没正常退出：{bad}")
+        self.assertEqual(changed, [],
+                         f"--help 改了 state/ 里的文件：{changed} —— "
+                         f"「看帮助」不该有副作用")

@@ -264,4 +264,24 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # **`--help` 必须只看说明，不能真跑**（BUG-200）。
+    #
+    # 原来这个文件**没有 argparse** —— `python tools/audit_ship.py --help`
+    # 会被当成「没有参数」直接开跑：复制整个发布集、逐个 import、
+    # 跑全套自检……**实测 60 秒都没跑完**。
+    #
+    # 一个 `--help` 应该是**零副作用**的，这是 CLI 的基本约定。
+    # 顺带：跑真验证时也值得有个 `--keep` 保留副本看现场。
+    import argparse as _argparse
+    from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9
+
+    _ap = _Parser(
+        prog="audit_ship.py",
+        description="终极验证：把发布集复制到临时目录，模拟别人的机器完整跑一遍。"
+                    "（会复制文件 + 跑全套自检，约 1~3 分钟）",
+        epilog="退出码：0=干净副本完全可用 / 1=有项目失败")
+    # **不要加没实现的开关**。写了 `--keep` 就必须真保留副本，
+    # 否则 help 又在说谎 —— 这个项目已经因为「help 说的和做的不一样」
+    # 吃过好几次亏（BUG-221 / BUG-200）。
+    _args = _ap.parse_args()
     sys.exit(main())

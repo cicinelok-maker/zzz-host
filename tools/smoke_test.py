@@ -63,6 +63,32 @@ SMOKE = [
     ("cleanup_tools.py", [], 0, "工具清理（预演）"),
 ]
 
+# **`--help` 必须只看说明**（BUG-200）。
+#
+# 这个文件原来**没有 argparse** —— 上面那张 `SMOKE` 表之后的循环是
+# **模块级代码**，所以 `python tools/smoke_test.py --help` 会：
+#
+#   ① 无视 `--help`，直接开跑 20 多个工具
+#   ② 其中 `filter_terms.py` 会**重写 `state/filter_options.json`**
+#      —— 一个「看帮助」的动作改了状态文件
+#
+# 实测：跑一次 `--help`，`state/filter_options.json` 的 mtime 就变了。
+import argparse as _argparse  # noqa: F401,E402  —— 保持 import 顺序说明用
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9
+
+_ap = _Parser(
+    prog="smoke_test.py",
+    description="只读工具冒烟测试：逐个跑 `SMOKE` 表里的工具，"
+                "检查语法/导入/退出码（会真跑，约 1~2 分钟）",
+    epilog="退出码：0=全部通过 / 1=有工具失败 / 2=找不到 OneDragon 的 python")
+_ap.add_argument("--only", default="", metavar="子串",
+                 help="只跑文件名含这个子串的工具（例如 --only zzz_cost）")
+_args = _ap.parse_args()
+
+# `--only` **真的生效**，不是写在 help 里好看 —— 否则又是一处「help 说谎」。
+if _args.only:
+    SMOKE = [x for x in SMOKE if _args.only in x[0]]
+
 print("=" * 76)
 print("只读工具冒烟测试")
 print("=" * 76)

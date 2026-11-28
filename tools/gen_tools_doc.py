@@ -159,7 +159,19 @@ def main() -> int:
     # == `zzz_daily --run --skip wengine,core,disc,farm`（跳过其他）
     out.append("- 想「只做某几步」→ `zzz_daily.py <角色> --run "
                "--skip wengine,core,disc,farm`")
-    out.append("- 想「自动判断下一步」→ `zzz_next.py 佩洛伊斯`")
+    # **不要硬编码已归档的工具**（BUG-188 类）。
+    #
+    # 原来这行写的是 `zzz_next.py 佩洛伊斯`，而 `zzz_next.py` 早就
+    # 归档进 `tools/_legacy/` 了（MAINTENANCE.md「归档 zzz_auto + zzz_next」）。
+    # 用户照 `TOOLS.md` 跑会得到「文件不存在」。
+    #
+    # 为什么一直没被发现：本地 `tools/_legacy/zzz_next.py` 还在，
+    # `TestDocsMatchCode.test_no_ghost_tools` 的 `have` 集合含 `_legacy`，
+    # 于是本地绿；而**发布集不含 `_legacy/`** —— 只有 `audit_ship`
+    # 在干净副本里跑才暴露。
+    #
+    # 现在改成指向真实存在的 `zzz_daily` 计划模式（它自己会算下一步做什么）。
+    out.append("- 想「先看今天该做什么」→ `zzz_daily.py 佩洛伊斯`（计划模式，约 1 秒，不碰游戏）")
     out.append("- 想「一直刷到目标」→ `zzz_grind.py 佩洛伊斯 --run`")
     out.append("")
 

@@ -399,7 +399,11 @@
   {
    "name": "smoke_test",
    "cmd": "python tools/smoke_test.py",
-   "args": [],
+   "args": [
+    {
+     "flag": "--only"
+    }
+   ],
    "json_output": false,
    "exit_codes": [],
    "purpose": "全部工具的语法和导入自检",
