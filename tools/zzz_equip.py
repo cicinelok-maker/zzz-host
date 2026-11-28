@@ -211,11 +211,25 @@ def main() -> int:
     e = sub.add_parser("equip")
     s = sub.add_parser("show")
     for p in (u, e, s):
-        p.add_argument("--slot", type=int, default=1)
+        # **`--slot` 默认 0 = 「没指定」，不是 1**（BUG-208）。
+        #
+        # 原来默认 `1`，于是 `python tools/zzz_equip.py upgrade` 这条
+        # **看起来像查看**的命令，会挑默认角色的 **1 号位**一路点升级 ——
+        # 花材料、不可逆。用 0 表示「没指定」，由下面按子命令分别处理。
+        p.add_argument("--slot", type=int, default=0,
+                       help="位号 1~6。**upgrade/equip 必须显式指定**；"
+                            "show 不给就显示全部")
         p.add_argument("--set", dest="set_name", default="")
         p.add_argument("--agent", default=_DEFAULT_AGENT)
         p.add_argument("--level", type=int, default=-1,
                        help="优先选这个等级的盘（-1=不限）")
+    # **会花材料/改配装的两个子命令要有预览**（BUG-208）。
+    # `show` 是只读的，不需要。
+    for p in (u, e):
+        p.add_argument("--dry", action="store_true",
+                       help="只打印「要动哪块盘、会干什么」，**不点任何按钮**。"
+                            "注意：它会**导航到盘面**（否则不知道要动哪块），"
+                            "所以要 1~2 分钟，不是瞬时")
     args = ap.parse_args()
 
     # **必须知道给谁换盘**（重要）。
@@ -231,6 +245,21 @@ def main() -> int:
         print("✘ 必须指定 --agent —— 不知道给谁换盘就可能动错角色的配装")
         print("  用法：python tools/zzz_equip.py upgrade --agent 苍角")
         print("  或者设一次默认：set ZZZ_DEFAULT_AGENT=你的角色名")
+        return 2
+
+    # **会改数据的子命令必须显式指定位号**（BUG-208）。
+    #
+    # 原来 `--slot` 默认 1，`upgrade` 不带任何参数就会去升 1 号位 ——
+    # 一个会花材料、不可逆的动作，不该有默认位号。
+    if args.cmd in ("upgrade", "equip") and not args.slot:
+        print(f"✘ `{args.cmd}` 必须显式指定 --slot 1~6")
+        print(f"  不知道会动哪个位号就不该动手（会花材料，不可逆）")
+        print(f"  先看：python tools/zzz_equip.py show --agent {args.agent}")
+        print(f"  再动：python tools/zzz_equip.py {args.cmd} "
+              f"--agent {args.agent} --slot 4 --dry")
+        return 2
+    if args.cmd in ("upgrade", "equip") and not (1 <= args.slot <= 6):
+        print(f"✘ --slot 只能是 1~6，给的是 {args.slot}")
         return 2
 
     # **检查放在建 Vision/Ui 之前** —— `ui.start()` 会切游戏输入模式，
@@ -269,6 +298,20 @@ def main() -> int:
         return 0
 
     if args.cmd == "upgrade":
+        # **预览**（BUG-208）：只说要干什么，不点任何按钮。
+        if getattr(args, "dry", False):
+            _lv = d["level"] if d else -1
+            if _lv < 0:
+                print(f"  [dry] 要升 {args.slot} 号位"
+                      f"（{args.set_name or '当前装备'}）—— 等级读不到")
+            elif _lv >= 15:
+                print(f"  [dry] {args.slot} 号位 Lv{_lv} 已满级，不会动")
+            else:
+                print(f"  [dry] 会升级 {args.slot} 号位"
+                      f"（{args.set_name or '当前装备'}）Lv{_lv} → 更高的等级")
+                print(f"  [dry] 会消耗强化材料，**不可逆**")
+            print("  [dry] 没有点任何按钮")
+            return 0
         # 满级盘直接跳过（否则会在 MAX 面板里空点）
         #
         # BUG-005：原来是 `lv = d["level"] if d else -1`，
@@ -291,6 +334,15 @@ def main() -> int:
         return {"ok": 0, "nomaterial": 7, "nopanel": 5}[res]
 
     if args.cmd == "equip":
+        if getattr(args, "dry", False):
+            if d is None:
+                print(f"  [dry] 没定位到要装的盘 —— 真跑也不会点按钮")
+            else:
+                print(f"  [dry] 会把 Lv{d['level']} 的"
+                      f"「{args.set_name or '?'}」装到 {args.slot} 号位")
+                print(f"  [dry] 会替换掉当前这块，**不可逆**")
+            print("  [dry] 没有点任何按钮")
+            return 0
         # **没定位到目标盘就绝不点按钮**（BUG-005）。
         #
         # 原来不管 `d` 是不是 None 都点「替换/装备」——

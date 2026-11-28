@@ -781,6 +781,9 @@
     },
     {
      "flag": "--level"
+    },
+    {
+     "flag": "--dry"
     }
    ],
    "json_output": false,

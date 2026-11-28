@@ -58,6 +58,8 @@
 | BUG-244 | `unread` 被落盘丢弃 → 闸门恒开 | D5：`_valid = (len(result)==6) and not unread` |
 | BUG-247 | `od_material_farm` 清空用户计划 | RT-07：`--plan-only` 不写配置 |
 | BUG-255 | `zzz_status` 把 `disc_color.report` 连调两次 | E14（同 BUG-077） |
+| BUG-146 | `zzz_skill_target` 读「岗位」（7/64 才有） | 已修：`zzz_skill_target.py:89` 改成「先看岗位，没有就用定位」——**64/64 都有定位** |
+| BUG-208 | `zzz_equip` 三个子命令没预览、`--slot` 默认动 1 号位 | **2026-11-28 修**：`--agent` 已必填（早先）；本次补 `--dry`（不点任何按钮）+ `--slot` 默认改 0，upgrade/equip 不给 --slot 直接 exit 2 |
 
 ### 2.2 需人看（要看逻辑对不对，不是看存不存在）
 

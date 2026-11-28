@@ -8463,3 +8463,49 @@ class TestPathPrefersRealEdges(unittest.TestCase):
         # 世界能到任何地方（世界是很多转移的起点）
         p = m._path("世界", "养成指南")
         self.assertIsNotNone(p)
+
+class TestEquipRequiresExplicitSlot(unittest.TestCase):
+    """**会花材料的子命令必须显式指定位号，而且要有预览**（BUG-208）。
+
+    ## 原来的病
+
+    `zzz_equip` 的 `upgrade` / `equip` / `show` 三个子命令**共用一个**
+    `--slot` 默认 **1**，而且一个预览开关都没有。
+
+    于是 `python tools/zzz_equip.py upgrade` 这条**看起来像查看**的命令，
+    会挑默认角色、**1 号位**的盘一路点「升级」—— 花材料、不可逆。
+
+    ## 现在
+
+    · `--slot` 默认 **0**（= 没指定）
+    · `upgrade` / `equip` 不给 `--slot` → **exit 2**，并提示先 `show`
+    · `--slot` 超出 1~6 → exit 2
+    · `upgrade` / `equip` 都有 `--dry`：导航到盘面**只报告，不点任何按钮**
+    """
+
+    def _code(self):
+        import pathlib
+        return _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_equip.py").read_text(encoding="utf-8"))
+
+    def test_slot_default_is_zero(self):
+        code = self._code()
+        self.assertIn('p.add_argument("--slot", type=int, default=0', code,
+                      "--slot 又变回默认 1 了 —— 不带参数就会动 1 号位")
+
+    def test_slot_required_for_destructive(self):
+        code = self._code()
+        self.assertIn('args.cmd in ("upgrade", "equip") and not args.slot', code,
+                      "没有「upgrade/equip 必须显式给 --slot」的校验")
+        self.assertIn("1 <= args.slot <= 6", code, "没校验位号范围")
+
+    def test_has_dry(self):
+        code = self._code()
+        self.assertIn('p.add_argument("--dry"', code, "没有 --dry 预览")
+        # 预览必须真的不点按钮
+        self.assertIn("[dry] 没有点任何按钮", code)
+
+    def test_dry_help_says_it_navigates(self):
+        code = self._code()
+        self.assertIn("导航到盘面", code,
+                      "--dry 的说明没说它会导航 —— 用户会以为是瞬时的")
