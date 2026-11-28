@@ -50,6 +50,23 @@ class Ui:
             print("  或跑项目根的：.\\admin.ps1")
             print("    它会自动提权重开，并列出常用命令")
             raise SystemExit(2)
+        # **单实例锁**（BUG-176）：同一时刻只允许一个工具驱动游戏。
+        #
+        # 放在这里而不是每个工具里 —— `Ui.start()` 是**所有会动游戏的工具的
+        # 唯一入口**（上面那段权限闸注释就是靠这个前提）。
+        #
+        # 只读模式在更上面就 return 了，所以两个盘点工具并存不受影响。
+        #
+        # 不加的后果：`zzz_daily` 和 `zzz_grind` 同时跑，两边都在
+        # 「截图 → 判断 → 点击」，彼此的判断会错乱 —— 点到什么全凭运气。
+        # 文档只写了「别并发跑」，**没有任何强制**。
+        if not getattr(self, "_singleton", None):
+            from . import atomic as _atomic
+            from pathlib import Path as _P
+            # `acquire_singleton` 会自己在后面加 `.lock`，所以这里给不带后缀的名字。
+            _lock = _P(__file__).resolve().parent.parent.parent / "state" / ".game"
+            self._singleton = _atomic.acquire_singleton(_lock, "驱动游戏")
+
         import live
         live.foreground(self.vs.win)
         # 抢前台之后游戏有焦点切换 + 淡入动画。固定 sleep(0.3) 不够 ——

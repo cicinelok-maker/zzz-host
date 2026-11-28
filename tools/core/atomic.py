@@ -202,3 +202,104 @@ def read_modify_write_json(path, fn, default=None, **kw):
             data = out
         write_json(path, data, **kw)
         return data
+
+
+# ==================================================== 单实例锁（BUG-176）
+#
+# `file_lock` 是「一段时间内互斥」，用完就放。而「同一时刻只允许一个工具
+# 驱动游戏」需要的是**进程级独占**：拿到就一直持有，进程退出才放。
+#
+# 不加的后果（BUG-176）：`zzz_daily` 和 `zzz_grind` 同时跑，两边都在
+# 「截图 → 判断 → 点击」，彼此的判断会错乱 —— 点到什么全凭运气。
+# 文档里只写了「别并发跑两个会动游戏的工具」，**没有任何强制**。
+
+#: 单实例锁的「怀疑失效」阈值（秒）。
+#:
+#: 拿到锁的进程崩了（没走到 `atexit`）会留下文件。比这个老就认为可抢占。
+SINGLETON_STALE = 3600
+
+
+def _pid_alive(pid: int) -> bool:
+    """这个 PID 现在还活着吗（Windows）。查不了就当它死了。"""
+    try:
+        import ctypes
+        # PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        h = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))
+        if not h:
+            return False
+        try:
+            # STILL_ACTIVE = 259
+            code = ctypes.c_ulong(0)
+            ok = ctypes.windll.kernel32.GetExitCodeProcess(
+                h, ctypes.byref(code))
+            return bool(ok) and code.value == 259
+        finally:
+            ctypes.windll.kernel32.CloseHandle(h)
+    except Exception:
+        return False
+
+
+def acquire_singleton(path, what: str = ""):
+    """拿一个**进程级独占锁**。拿不到就 `SystemExit(2)` 并说清谁占着。
+
+    返回一个 `release()` 函数；同时**自动注册 `atexit`**，正常退出会释放。
+
+    ```
+    release = acquire_singleton(BASE / "state" / ".game.lock", "驱动游戏")
+    ```
+    """
+    import atexit
+    lock = pathlib.Path(str(path) + ".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+
+    # 先看有没有人占着
+    if lock.exists():
+        try:
+            info = json.loads(lock.read_text(encoding="utf-8"))
+        except Exception:
+            info = {}
+        pid = info.get("pid")
+        age = time.time() - lock.stat().st_mtime
+        holder_alive = bool(pid) and _pid_alive(pid)
+        if holder_alive and age < SINGLETON_STALE:
+            who = info.get("what") or "另一个工具"
+            since = info.get("since") or "?"
+            print(f"✘ {what}被占着：{who}（PID {pid}，{since} 开始）")
+            print(f"  锁文件：{lock}")
+            print()
+            print(f"  **同一时刻只能有一个工具驱动游戏。**")
+            print(f"  两个一起跑，两边都在「截图 → 判断 → 点击」，")
+            print(f"  彼此的判断会错乱 —— 点到什么全凭运气。")
+            print()
+            print(f"  要么等它跑完，要么确认它已经死了再删掉那个锁文件。")
+            raise SystemExit(2)
+        # 持有者死了 / 太老了 -> 抢占
+        if lock.exists():
+            try:
+                lock.unlink()
+            except OSError:
+                pass
+
+    fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    try:
+        os.write(fd, json.dumps({
+            "pid": os.getpid(),
+            "what": what,
+            "since": time.strftime("%H:%M:%S"),
+        }, ensure_ascii=False).encode("utf-8"))
+    finally:
+        os.close(fd)
+
+    released = {"done": False}
+
+    def release() -> None:
+        if released["done"]:
+            return
+        released["done"] = True
+        try:
+            lock.unlink()
+        except OSError:
+            pass
+
+    atexit.register(release)
+    return release

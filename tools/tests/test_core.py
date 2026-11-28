@@ -10341,3 +10341,64 @@ class TestElementSourcesAgree(unittest.TestCase):
         bad = {k: v for k, v in AGENT_ELEMENT.items() if v not in known}
         self.assertEqual(bad, {},
                          f"这些不是已知属性名：{bad}（已知：{sorted(known)}）")
+
+class TestSingleInstanceLock(unittest.TestCase):
+    """同一时刻只允许一个工具驱动游戏（BUG-176）。
+
+    ## 病
+
+    全仓**没有任何单实例锁**。`zzz_daily` 和 `zzz_grind` 同时跑，
+    两边都在「截图 → 判断 → 点击」，**彼此的判断会错乱** ——
+    点到什么全凭运气。
+
+    文档里只写了「别并发跑两个会动游戏的工具」，**没有任何强制**。
+
+    ## 现在
+
+    `atomic.acquire_singleton()` 提供进程级独占（不是 `file_lock` 那种
+    用完就放的互斥），挂在 `Ui.start()` —— 所有会动游戏的工具的唯一入口。
+    进程退出时 `atexit` 释放；进程崩了留下的锁靠 **PID 存活检查 +
+    1 小时 `SINGLETON_STALE`** 抢占，不会永久锁死。
+    """
+
+    def _mod(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import atomic
+        return atomic
+
+    def test_second_acquire_is_rejected(self):
+        import tempfile
+        import pathlib
+        atomic = self._mod()
+        tgt = pathlib.Path(tempfile.gettempdir()) / "_singleton_t.json"
+        for p in (tgt, pathlib.Path(str(tgt) + ".lock")):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+        rel = atomic.acquire_singleton(tgt, "测试1")
+        try:
+            with self.assertRaises(SystemExit) as cm:
+                atomic.acquire_singleton(tgt, "测试2")
+            self.assertEqual(cm.exception.code, 2,
+                             "被占时应该 exit 2（配置/环境类），不是 1")
+        finally:
+            rel()
+        self.assertFalse(pathlib.Path(str(tgt) + ".lock").exists(),
+                         "释放后锁文件没删 —— 下次会被挡")
+
+    def test_ui_start_acquires_it(self):
+        """`Ui.start()` 里要真的调 `acquire_singleton`。"""
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "core" / "ui.py").read_text(encoding="utf-8"))
+        self.assertIn("acquire_singleton", code,
+                      "Ui.start 没拿单实例锁 —— 两个工具还能同时驱动游戏")
+        # 只读模式必须**在加锁之前**返回（两个盘点工具并存要允许）
+        i_ro = code.find("if readonly:")
+        i_lock = code.find("acquire_singleton")
+        self.assertGreater(i_ro, -1)
+        self.assertLess(i_ro, i_lock,
+                        "只读分支跑到加锁后面了 —— 两个盘点工具会被互相挡")
