@@ -114,7 +114,7 @@ python tools/check_config.py
 ```
 ✔ 路径配置齐全
 ✔ OneDragon OCR 模块可用          ← 关键：实测 OCR 能不能加载
-✔ disc_meta.json：14 个角色
+✔ disc_meta.json：64 个角色（全角色库）
   ✔ 全部角色配置齐全
 ```
 
@@ -171,7 +171,8 @@ python tools/zzz_daily.py 佩洛伊斯 --run
 2. 跑一次 `python tools/zzz_status.py <角色名> --json`
 3. 之后所有命令都加角色名参数
 
-目前配好了 14 个角色。
+目前配好了 **64 个角色**（全角色库）。你自己账号上有哪些角色要跑
+`python tools/zzz_who.py --scan` 看。
 
 ### Q: 会不会被封号
 

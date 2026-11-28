@@ -195,7 +195,7 @@ python tools/zzz_agent_plan.py 佩洛伊斯 --go 「征服者」   # 设完直�
 
 ## 支持的角色
 
-`tools/disc_meta.json` 里配好了 **14 个角色**：
+`tools/disc_meta.json` 里配好了 **64 个角色**（全角色库；你自己账号上有几个要跑 `zzz_who --scan` 看）：
 
 ```
 佩洛伊斯  蕾米埃尔  维琳娜  安比  苍角  简  丽娜

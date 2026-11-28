@@ -10458,3 +10458,43 @@ class TestEverySubprocessHasTimeout(unittest.TestCase):
         self.assertEqual(bad, [],
                          f"这些 subprocess.run 没有 timeout —— "
                          f"卡死就永远停在那：{bad}")
+
+class TestDocCharacterCountMatches(unittest.TestCase):
+    """文档里写的「N 个角色」必须等于 `disc_meta.json` 的实际数量（BUG-188）。
+
+    ## 病
+
+    `README.md:198` 和 `INSTALL.md` 两处都写着「**14 个角色**」，
+    而 `disc_meta.json` 里配了 **64** 个（全角色库）。
+
+    14 是「**这个账号上有几个角色**」——两个数都对，但**说的是两件事**
+    而文档没说清。用户按 README 以为这工具只支持 14 个。
+
+    （`AGENTS.md` 里那个「14 个角色」是 `--scan` 的示例输出，
+      讲的是账号角色数 —— 那个是对的，不在检查范围。）
+    """
+
+    def test_readme_install_counts(self):
+        import json
+        import pathlib
+        import re
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        meta = root / "tools" / "disc_meta.json"
+        if not meta.exists():
+            self.skipTest("发布集里没有 disc_meta.json")
+        real = len(json.loads(meta.read_text(encoding="utf-8")).get("角色") or {})
+        bad = []
+        for name in ("README.md", "INSTALL.md"):
+            f = root / name
+            if not f.exists():
+                continue
+            for ln, line in enumerate(
+                    f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                m = re.search(r"(\d+)\s*个角色", line)
+                if not m:
+                    continue
+                if int(m.group(1)) != real:
+                    bad.append(f"{name}:{ln} 写 {m.group(1)}，实际 {real}")
+        self.assertEqual(bad, [],
+                         "文档里的角色数和 disc_meta 对不上（要么改文档，"
+                         "要么说清「这是账号角色数」）：\n  " + "\n  ".join(bad))
