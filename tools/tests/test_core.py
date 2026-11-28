@@ -10285,3 +10285,59 @@ class TestPanelOptionsCoverAllSubstats(unittest.TestCase):
                 miss[name] = bad
         self.assertEqual(miss, {},
                          f"这些角色的副词条不在面板选项表里（会被误标）：{miss}")
+
+class TestElementSourcesAgree(unittest.TestCase):
+    """三个角色属性源必须**说得一样**（BUG-132）。
+
+    ## 三个源
+
+    · `disc_meta.角色.<名字>.属性` —— **权威**（64/64 角色都有）
+    · `state/agent_elements.json` —— 从游戏读出来的缓存
+    · `core/game_cfg.AGENT_ELEMENT` —— 兜底表
+
+    `element_of()` 的优先级是 `characters.local` → `disc_meta` → `AGENT_ELEMENT`，
+    所以**结果一直是对的**。但兜底表里原来有两个过时值：
+
+    · `蕾米埃尔` 写成「特殊」—— **那根本不是元素**
+    · `雅` 写成「冰」—— 她是烈霜
+
+    结果对不代表数据对：读兜底表的人（或以后改优先级的人）会被误导。
+    """
+
+    def test_sources_agree(self):
+        import json
+        import pathlib
+        import sys
+        root = pathlib.Path(__file__).resolve().parent.parent
+        sys.path.insert(0, str(root))
+        from core.game_cfg import AGENT_ELEMENT
+        meta = json.loads((root / "disc_meta.json").read_text(encoding="utf-8"))
+        chars = meta.get("角色") or {}
+        elems = {}
+        p = root.parent / "state" / "agent_elements.json"
+        if p.exists():
+            elems = json.loads(p.read_text(encoding="utf-8"))
+        bad = []
+        for name, cfg in chars.items():
+            vals = {(cfg or {}).get("属性") or "",
+                    AGENT_ELEMENT.get(name) or "",
+                    (elems.get(name) or {}).get("属性") or ""}
+            vals.discard("")
+            if len(vals) > 1:
+                bad.append(f"{name}: {sorted(vals)}")
+        self.assertEqual(bad, [],
+                         "这几个角色的属性在三个源里说得不一样：\n  "
+                         + "\n  ".join(bad))
+
+    def test_no_bogus_element_names(self):
+        """兜底表里不许出现「特殊」这种不是元素的值。"""
+        import pathlib
+        import sys
+        root = pathlib.Path(__file__).resolve().parent.parent
+        sys.path.insert(0, str(root))
+        from core.game_cfg import AGENT_ELEMENT
+        from core.disc_main import ELEM_FAMILY
+        known = set(ELEM_FAMILY)
+        bad = {k: v for k, v in AGENT_ELEMENT.items() if v not in known}
+        self.assertEqual(bad, {},
+                         f"这些不是已知属性名：{bad}（已知：{sorted(known)}）")
