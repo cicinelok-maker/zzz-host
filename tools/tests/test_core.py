@@ -9521,3 +9521,69 @@ class TestAtomicWriteUnderConcurrency(unittest.TestCase):
                       / "zzz_disc_daily.py").read_text(encoding="utf-8"))
         self.assertIn("read_modify_write_json", code,
                       "append_progress 又变回无锁的读-改-写了")
+
+class TestNoDeadTransitions(unittest.TestCase):
+    """**「既没锚点又不可达」的状态不许有出边**（BUG-196）。
+
+    ## 什么算死代码
+
+    一个状态名如果同时满足：
+
+    · `anchors.ANCHORS` 里没有任何一条会**产出**它（没有锚点 = 认不出来）
+    · 从「世界」出发**没有任何路径**能到它（没有入边）
+
+    那它**永远不可能是「当前状态」** —— 从它出发的转移就是死代码：
+    `_path` 可能选中它（白规划），`go_to` 执行时永远走不到。
+
+    审计实测这类有 `仓库任意` / `强化面板` / `技能强化面板` 三个，
+    各带一条出边，已删。
+
+    ## 为什么 `*` 不算
+
+    `Transition("*", "世界", ...)` 是**故意的通配兜底**（盲按 ESC 回家）。
+    它不是「状态」，是「任意状态」的意思 —— 由 `_path` 的两遍 BFS
+    排在最后一层展开（BUG-022）。
+    """
+
+    def _graph(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.machine import TRANSITIONS
+        from core import anchors
+        return TRANSITIONS, {a.name for a in anchors.ANCHORS} | {"世界"}
+
+    def test_no_dead_source_states(self):
+        TRANSITIONS, known = self._graph()
+        states = set()
+        for t in TRANSITIONS:
+            states.add(t.src)
+            states.add(t.dst)
+        states.discard("*")
+        # 从「世界」出发做可达性
+        reach = {"世界"}
+        changed = True
+        while changed:
+            changed = False
+            for t in TRANSITIONS:
+                if t.src in reach and t.dst not in reach:
+                    reach.add(t.dst)
+                    changed = True
+        dead = sorted({t.src for t in TRANSITIONS
+                       if t.src != "*"
+                       and t.src not in known
+                       and t.src not in reach})
+        self.assertEqual(dead, [],
+                         f"这些状态既认不出又到不了，它们的出边是死代码：{dead}")
+
+    def test_common_paths_still_planned(self):
+        """删死代码不能把正常路径也删没了。"""
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.machine import Machine
+        m = Machine.__new__(Machine)
+        for a, b in (("世界", "养成指南"), ("代理人列表", "世界"),
+                     ("装备页", "世界"), ("世界", "驱动盘定制"),
+                     ("驱动仓库", "世界")):
+            self.assertIsNotNone(m._path(a, b), f"{a} -> {b} 规划不出来了")
