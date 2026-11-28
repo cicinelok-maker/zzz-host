@@ -13,6 +13,7 @@
 **D. 躺着的**（新代码里定义了但没用的）
 """
 from __future__ import annotations
+from core.audit_util import should_scan  # BUG-122：样本库不是生产代码
 
 import ast
 import pathlib
@@ -30,7 +31,8 @@ NEW_FILES = [
 ]
 
 ALL = {}
-for f in list(T.glob("*.py")) + list((T / "core").glob("*.py")):
+for f in [x for x in list(T.glob("*.py")) + list((T / "core").glob("*.py"))
+          if should_scan(x)]:
     ALL[f.stem] = (f, f.read_text(encoding="utf-8", errors="replace"))
 
 print("=" * 78)

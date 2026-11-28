@@ -5,6 +5,7 @@
     这个查「功能层面」—— 同一件事有几个工具能做，参数默认值一致吗
 """
 from __future__ import annotations
+from core.audit_util import should_scan  # BUG-122：样本库不是生产代码
 
 import ast
 import re
@@ -33,7 +34,7 @@ print("=" * 78)
 print("一、可能的功能重叠（多个工具都能做同一件事）")
 print("=" * 78)
 
-files = {p.name: p for p in TOOLS.glob("*.py")}
+files = {p.name: p for p in TOOLS.glob("*.py") if should_scan(p)}
 info = {}
 for name, p in files.items():
     t = p.read_text(encoding="utf-8", errors="replace")

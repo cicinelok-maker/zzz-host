@@ -55,7 +55,7 @@
 
 | 工具 | 行数 | 用途 |
 |---|---|---|
-| `live.py` | 490 | 真机操作底层：识屏→点文字/模板→再截图确认　`参数 --probe --enter --enter-loop --click-text --click-tpl --shot` |
+| `live.py` | 525 | 真机操作底层：识屏→点文字/模板→再截图确认　`参数 --probe --enter --enter-loop --click-text --click-tpl --shot` |
 | `pick_agent.py` | 622 | 切换代理人（头像模板匹配）　`参数 --list` |
 | `selfcheck.py` | 153 | 兼容性自检（6 项） |
 
@@ -63,9 +63,9 @@
 
 | 工具 | 行数 | 用途 |
 |---|---|---|
-| `audit_all.py` | 166 | 全量体检：常量冲突/口径/系统/总控链路/状态文件 |
-| `audit_eff.py` | 39 | 逐行审计有效值计算口径 |
-| `audit_coords.py` | 96 | 坐标/阈值重复定义审计 |
+| `audit_all.py` | 169 | 全量体检：常量冲突/口径/系统/总控链路/状态文件 |
+| `audit_eff.py` | 42 | 逐行审计有效值计算口径 |
+| `audit_coords.py` | 99 | 坐标/阈值重复定义审计 |
 | `smoke_test.py` | 203 | 全部 canonical 工具的冒烟测试　`参数 --only` |
 
 ## 七、分析/展示（4 个）
@@ -77,7 +77,7 @@
 | `show_discs_v2.py` | 41 | 读盘结果展示 |
 | `cleanup_tools.py` | 270 | 工具清理（canonical 清单 → _legacy）　`参数 --apply` |
 
-## 八、核心库 `tools/core/`（46 个）
+## 八、核心库 `tools/core/`（47 个）
 
 | 模块 | 行数 | 职责 |
 |---|---|---|
@@ -86,6 +86,7 @@
 | `agent_name.py` | 233 | 角色名归一化：书名号 / 简称 / 繁简 / OCR 错字。 |
 | `anchors.py` | 550 | 页面指纹识别（29 个页面） |
 | `atomic.py` | 305 | 原子写：先写临时文件再 `os.replace`，避免半截 JSON。 |
+| `audit_util.py` | 60 | 审计工具的**统一排除规则**（BUG-122 的收尾）。 |
 | `characters.py` | 100 | 本地角色覆盖层。 |
 | `charge_plan.py` | 131 | 电量规划：今天能刷几次、先刷哪个、什么时候回满。 |
 | `cli.py` | 120 | 命令行解析的统一入口：**让「参数写错」和「配置缺失」分得开**（BUG-220）。 |

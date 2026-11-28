@@ -1,11 +1,14 @@
 """审计坐标/阈值在多处重复定义的情况（冲突源）。"""
+from core.audit_util import should_scan  # BUG-122：样本库不是生产代码
 import pathlib
 import re
 from collections import defaultdict
 import enc  # noqa: E402,F401  —— 修控制台编码（BUG-111）
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
-files = sorted((BASE / "tools").glob("*.py")) + sorted((BASE / "tools" / "core").glob("*.py"))
+files = [f for f in (sorted((BASE / "tools").glob("*.py"))
+                      + sorted((BASE / "tools" / "core").glob("*.py")))
+         if should_scan(f)]
 
 # 1) 区域常量
 REGIONS = defaultdict(list)

@@ -12,6 +12,7 @@
 4. **文档缺失** —— 没有 README，别人不知道怎么用
 5. **.gitignore 缺失** —— 状态文件、日志会一起提交
 """
+from core.audit_util import should_scan  # BUG-122：样本库不是生产代码
 import pathlib
 import re
 import enc  # noqa: E402,F401  —— 修控制台编码（BUG-111）
@@ -49,6 +50,8 @@ PATTERNS = [
 ]
 hits_by_file = {}
 for f in sorted((BASE / "tools").rglob("*.py")):
+    if not should_scan(f):
+        continue
     s = f.read_text(encoding="utf-8", errors="replace")
     for pat, label in PATTERNS:
         for m in re.finditer(pat, s):

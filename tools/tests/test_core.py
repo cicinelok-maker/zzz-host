@@ -11809,5 +11809,63 @@ class TestStatusAndDownstreamAgree(unittest.TestCase):
             print(f"  （提示：state/ 里还有 {len(stale_leak)} 个 pre-schema "
                   f"旧文件，重跑 zzz_status 即可更新：{stale_leak}）")
 
+class TestAuditScannersExcludeSamples(unittest.TestCase):
+    """会 `glob("*.py")` 的审计工具必须**排除样本库**（BUG-122 的收尾）。
 
+    ## 问题
 
+    `tools/selftest_audit.py` 里全是**故意写坏的例子** ——
+    那就是它存在的目的。可要是某个扫描器把它当生产代码读，
+    就会报「这行有问题」，而**那一行正是为了让审计抓到才写进去的**。
+
+    ## 现状（2026-11-29 实测）
+
+    `audit_hardcode` / `audit_generic` / `audit_agent_ready` **已经**排除了；
+    `audit_conflict` / `audit_coords` / `audit_eff` / `audit_fresh` 没排除 ——
+    但实测**没炸**，因为 `selftest_audit.py` 现在**没有**
+    符合它们规则的样本（`time.sleep` 0 处、硬编码路径 0 处）。
+
+    **所以这是个「暂时没炸」的隐患。** 谁往样本库里加一条 `time.sleep(1)`，
+    某个扫描器就开始报「生产代码里有固定 sleep」。
+
+    ## 这条测试守什么
+
+    扫 `*.py` 的 `audit_*.py` 里，必须有 `selftest_` 字样（排除写在里面），
+    或者用了 `core.audit_util.should_scan`。
+
+    **规则能被忘掉，测试不能。**
+    """
+
+    def test_scanners_have_exclusion(self):
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for f in sorted(root.glob("audit_*.py")):
+            src = f.read_text(encoding="utf-8", errors="replace")
+            globs_py = ('rglob("*.py")' in src or 'glob("*.py")' in src
+                        or "rglob('*.py')" in src or "glob('*.py')" in src)
+            if not globs_py:
+                continue
+            ok = ("selftest_" in src) or ("should_scan" in src)
+            if not ok:
+                bad.append(f.name)
+        self.assertEqual(bad, [],
+                         f"这些扫描器会 glob('*.py') 但**没排除样本库**：{bad}\n"
+                         f"往 `selftest_audit.py` 里加一条坏样本，它们就会把"
+                         f"那条样本报成「生产代码有问题」。\n"
+                         f"修法：`from core.audit_util import should_scan` "
+                         f"然后 `if not should_scan(f): continue`")
+
+    def test_should_scan_semantics(self):
+        """`should_scan` 的三条基本语义。"""
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.audit_util import should_scan
+        self.assertTrue(should_scan("tools/zzz_daily.py"))
+        self.assertFalse(should_scan("tools/selftest_audit.py"),
+                         "样本库不该被扫")
+        self.assertFalse(should_scan("tools/audit_patterns.py"),
+                         "审计工具自己不该被扫")
+        self.assertFalse(should_scan("tools/_legacy/zzz_auto.py"),
+                         "归档目录不该被扫")

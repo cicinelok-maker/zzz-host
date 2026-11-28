@@ -4,6 +4,7 @@
     电量/资源 · 刷本 · 角色（等级/技能/核心技） · 音擎 · 驱动盘
 """
 from __future__ import annotations
+from core.audit_util import should_scan  # BUG-122：样本库不是生产代码
 
 import json
 import re
@@ -14,7 +15,9 @@ import enc  # noqa: E402,F401  —— 修控制台编码（BUG-111）
 BASE = Path(__file__).resolve().parent.parent
 TOOLS = BASE / "tools"
 CORE = TOOLS / "core"
-files = sorted(TOOLS.glob("*.py")) + sorted(CORE.glob("*.py"))
+files = [f for f in (sorted(TOOLS.glob("*.py"))
+                     + sorted(CORE.glob("*.py")))
+         if should_scan(f)]
 
 
 def read(f: Path) -> str:
