@@ -98,10 +98,27 @@ def read_battery_via_cli(python: str, script: str, cwd: str,
     import json
     import subprocess
     try:
+        # **必须把子进程的输出编码钉成 utf-8**（BUG-175）。
+        #
+        # 原来只有 `encoding="utf-8"` —— 那只是**父进程怎么解码**，
+        # 而子进程实际用什么编码写 stdout 取决于它继承到的环境。
+        # 在中文 Windows 上继承的可能是 GBK，于是：
+        #
+        #     子进程按 GBK 写「电量」 -> 父进程按 utf-8 读 -> 替换符
+        #
+        # 结果 `{"ok": true, "data": {"battery": ...}}` 里的中文全变 `\ufffd`，
+        # 而 `battery` 是数字所以**读得到** —— 于是这个 bug 长期没被发现，
+        # 直到有人去看 `data` 里别的字段。
+        #
+        # `PYTHONIOENCODING` 是 Python 官方认的环境变量，
+        # 对 `-u` 模式同样生效（`-u` 只影响缓冲，不改编码）。
+        import os as _os
+        _env = {**_os.environ, "PYTHONIOENCODING": "utf-8",
+                "PYTHONUTF8": "1"}
         r = subprocess.run([python, "-u", script, "check", "--json"],
                            cwd=cwd, capture_output=True, text=True,
                            encoding="utf-8", errors="replace",
-                           timeout=timeout)
+                           env=_env, timeout=timeout)
         out = (r.stdout or "") + (r.stderr or "")
         for line in reversed(out.splitlines()):
             line = line.strip()

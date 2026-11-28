@@ -556,8 +556,16 @@ def do_farm(rows: list[dict], max_elec: int = 240, run_it: bool = False) -> int:
 
         print()
         print(f"  ▶ {' '.join(cmd[1:])}")
+        # **子进程的输出编码要钉住**（BUG-175 的同族）：
+        # `encoding="utf-8"` 只是**父进程怎么解码**，子进程实际用什么编码
+        # 写 stdout 取决于它继承到的环境。中文 Windows 上可能是 GBK，
+        # 于是中文全变替换符（数字字段读得到，所以这个 bug 很隐蔽）。
+        import os as _os
         r = subprocess.run(cmd, cwd=str(BASE), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=36000)
+                           encoding="utf-8", errors="replace",
+                           env={**_os.environ, "PYTHONIOENCODING": "utf-8",
+                                "PYTHONUTF8": "1"},
+                           timeout=36000)
         tail = (r.stdout or "").strip().splitlines()[-4:]
         for line in tail:
             print(f"    {line}")

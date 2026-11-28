@@ -315,8 +315,18 @@ def main() -> int:
     # **静默走「初始发布」那条路**，用户看到的是「发了 0 个提交」，
     # 完全不知道是 git 出了问题。
     try:
+        # **这里不用传 `env`**（和 `charge_plan` / `zzz_gap` 不同）。
+        #
+        # 那两个起的是 **Python 子进程**，靠 `PYTHONIOENCODING` 钉住输出编码；
+        # 而 `git` 不读那个变量 —— 它按自己的 `i18n.*` 配置输出。
+        # `--format` 打的是提交里的原始字节（通常已是 utf-8），
+        # 加上 `errors="replace"` 就够：真遇到非 utf-8 的提交只会显示 `�`，
+        # 不会崩，也不会让 `commits` 变空。
+        #
+        # `-c core.quotepath=false`：非 ASCII 路径别转成 `\346\226\207`。
         log = subprocess.run(
-            ["git", "log", "--reverse", "--format=%H|%s|%an|%ae|%aI"],
+            ["git", "-c", "core.quotepath=false", "log", "--reverse",
+             "--format=%H|%s|%an|%ae|%aI"],
             cwd=str(root), capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=120)
     except subprocess.TimeoutExpired:

@@ -306,9 +306,18 @@ def main() -> int:
     _selftest_ok = True
     try:
         import subprocess as _sp
+        # **钉住子进程的输出编码**（BUG-175）：
+        # `encoding=` 只管父进程怎么解码，子进程写 stdout 用什么编码
+        # 取决于它继承到的环境。而 `selftest_audit` 的输出**全是中文**
+        # （「应报警」/「未报警」/「通过 12/12」），中文 Windows 上
+        # 继承 GBK 就会变成一片替换符 —— 那时候连「自测失败」都看不懂。
+        import os as _os
         _r = _sp.run([sys.executable, "-u", str(TOOLS / "selftest_audit.py")],
                      cwd=str(BASE), capture_output=True, text=True,
-                     encoding="utf-8", errors="replace", timeout=180)
+                     encoding="utf-8", errors="replace",
+                     env={**_os.environ, "PYTHONIOENCODING": "utf-8",
+                          "PYTHONUTF8": "1"},
+                     timeout=180)
         _selftest_ok = (_r.returncode == 0)
         if not _selftest_ok:
             print()

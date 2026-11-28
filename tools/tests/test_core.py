@@ -10616,3 +10616,69 @@ class TestJournalMeasuresTime(unittest.TestCase):
         j = Journal("t")
         rec = j.log("A", "手计时", ms=123.4)
         self.assertEqual(rec["ms"], 123.4)
+
+#: 起**外部程序**（不是 Python）的 `subprocess.run` —— 它们不读
+#: `PYTHONIOENCODING`，所以不需要 `env=`。按「命令的第一个元素」认。
+NON_PYTHON_CHILDREN = {"git", "pip", "nvidia-smi", "tasklist"}
+
+
+class TestPythonSubprocessPinsEncoding(unittest.TestCase):
+    """起 **Python 子进程**时必须把输出编码钉住（BUG-175）。
+
+    ## 病
+
+    `subprocess.run([python, ...], encoding="utf-8")` ——
+    `encoding=` 只是**父进程怎么解码**，子进程实际用什么编码写 stdout
+    取决于它继承到的环境。中文 Windows 上可能是 GBK，于是：
+
+        子进程按 GBK 写「电量」 -> 父进程按 utf-8 读 -> 替换符 `\ufffd`
+
+    结果 `{"ok": true, "data": {"battery": 83}}` 里的中文全变替换符，
+    而 `battery` 是数字所以**读得到** —— 这个 bug 长期没被发现。
+
+    ## 规矩
+
+    起 Python 子进程，`encoding="utf-8"` 必须配
+    `env={**os.environ, "PYTHONIOENCODING": "utf-8"}`。
+
+    `git` / `pip` 这类外部程序不读那个变量，不要求 —— 见
+    `NON_PYTHON_CHILDREN`。它们靠 `errors="replace"` 兜住。
+    """
+
+    def test_python_children_have_env(self):
+        import ast as _ast
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for f in sorted(root.rglob("*.py")):
+            if f.name.startswith("test") or "_legacy" in str(f):
+                continue
+            try:
+                src = f.read_text(encoding="utf-8", errors="replace")
+                tree = _ast.parse(src)
+            except SyntaxError:
+                continue
+            for node in _ast.walk(tree):
+                if not isinstance(node, _ast.Call):
+                    continue
+                if getattr(node.func, "attr", None) != "run":
+                    continue
+                kw = {k.arg for k in node.keywords if k.arg}
+                if "encoding" not in kw:
+                    continue
+                if "env" in kw:
+                    continue
+                # 第一个位置参数如果是字面量列表，看它的第一个元素
+                argv0 = None
+                if node.args:
+                    a0 = node.args[0]
+                    if isinstance(a0, (_ast.List, _ast.Tuple)) and a0.elts:
+                        e0 = a0.elts[0]
+                        if isinstance(e0, _ast.Constant) and isinstance(e0.value, str):
+                            argv0 = e0.value
+                if argv0 in NON_PYTHON_CHILDREN:
+                    continue
+                bad.append(f"{f.name}:{node.lineno} (argv0={argv0!r})")
+        self.assertEqual(bad, [],
+                         "这些子进程指定了 encoding 但没钉住子进程的编码，"
+                         "中文会变替换符：\n  " + "\n  ".join(bad))
