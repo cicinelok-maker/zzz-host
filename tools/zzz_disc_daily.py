@@ -414,6 +414,25 @@ def main() -> int:
 
     global OFFLINE
     OFFLINE = bool(getattr(args, "offline", False))
+
+    # **`--offline` 和 `--run` 不能一起用**（BUG-223）。
+    #
+    # `--offline` 的契约是「只读缓存，数据可能过期」；`--run` 的契约是
+    # 「真的动游戏」。合在一起就是**拿过期的输入做不可逆的事**。
+    #
+    # 原来没有任何检查：`if not args.run: return 0` 之后直接进真跑，
+    # 一眼都不看 `OFFLINE`。于是 `--offline --run` 用几小时前的电量/状态
+    # 去决定「今天该刷什么、该调哪块盘」。
+    #
+    # 这是**参数组合写错**，不是配置缺失 —— 用 `core.cli` 的 9（BUG-220）。
+    if OFFLINE and getattr(args, "run", False):
+        print("✘ --offline 和 --run 不能一起用")
+        print("  --offline 只读缓存（数据可能过期），--run 会真的动游戏。")
+        print("  两个一起 = 拿过期数据做不可逆的事。")
+        print()
+        print("  想先看计划：  zzz_disc_daily.py <角色> --offline")
+        print("  想真跑：      zzz_disc_daily.py <角色> --run")
+        return 9
     if OFFLINE:
         offline_banner(args.agent)
     # 角色名校验：能纠正就纠正，纠正不了就退出（不静默走默认）

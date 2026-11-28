@@ -349,6 +349,34 @@ def main() -> int:
     ap.add_argument("--dry", action="store_true")
     args = ap.parse_args()
 
+    # **`--dry` 是「看计划」，必须**在任何副作用之前**（BUG-212）。
+    #
+    # 原来这个判断在 `main()` 的**最后**：
+    #
+    #     set_track(ui, args.set_name)      <- 已经改了音轨
+    #     set_directed(ui, args.slot)       <- 已经改了定向
+    #     if args.dry: print("只设音轨/定向，不调律")
+    #
+    # 也就是说 `--dry` **真的动了游戏**（改了音轨和定向），
+    # 然后告诉你「只设音轨/定向」—— 名字叫 dry，行为不是 dry。
+    #
+    # 现在放在 `Vision()/Input()/Ui()` **之前**：
+    # 不加载 OCR、不抢前台、不点任何按钮，纯读参数打印计划。
+    # 所以它也是**秒回**的（不需要 20 秒初始化 OCR）。
+    if args.dry:
+        print("（--dry：只看计划，**不改任何东西**）")
+        print()
+        print(f"  音轨   → 「{args.set_name}」")
+        if args.slot:
+            print(f"  定向   → {args.slot} 号位")
+        else:
+            print(f"  定向   → 不指定（用游戏当前定向）")
+        print(f"  调律   → ×{args.times}（`--times 1` 省母盘，`--times 10` 一次多点）")
+        print()
+        print("  真跑请去掉 --dry。")
+        print("  注意：真跑会**花母盘**（一次定向 = 6 个），而且主词条是随机的。")
+        return 0
+
     vs, inp = Vision(), Input()
     ui = Ui(vs, inp)
     log = Journal(f"调律_{args.set_name}")
@@ -378,11 +406,6 @@ def main() -> int:
             log.log("定向", f"{args.slot}号位", ok=False)
             return 6
         log.log("定向", f"{args.slot}号位", ok=True)
-
-    if args.dry:
-        print("（--dry：只设音轨/定向，不调律）")
-        print(log.summary())
-        return 0
 
     ok, got, _mult = do_tune(ui, args.times)
     # **记实际倍率，不是请求的**（BUG-081）：请求 ×10 但游戏只给 ×06 时，

@@ -9984,3 +9984,62 @@ class TestHelpIsSideEffectFree(unittest.TestCase):
         self.assertEqual(changed, [],
                          f"--help 改了 state/ 里的文件：{changed} —— "
                          f"「看帮助」不该有副作用")
+
+class TestDryAndOfflineAreHonest(unittest.TestCase):
+    """`--dry` / `--offline` 必须**说到做到**（BUG-212 / BUG-223）。
+
+    ## BUG-212 `zzz_tune --dry` 是假预览
+
+    判断在 `main()` **最后**：
+
+        set_track(ui, args.set_name)      <- 已经改了音轨
+        set_directed(ui, args.slot)       <- 已经改了定向
+        if args.dry: print("只设音轨/定向，不调律")
+
+    名叫 dry，实际**真的动了游戏**。
+
+    ## BUG-223 `--offline` 不阻断 `--run`
+
+    `--offline` 的契约是「只读缓存，数据可能过期」；
+    `--run` 是「真的动游戏」。合在一起 = 拿过期输入做不可逆的事。
+    原来没有任何检查 —— `if not args.run: return 0` 之后直接进真跑。
+
+    ## 现在
+
+    · `zzz_tune --dry` 在 `Vision()/Input()/Ui()` **之前**返回
+    · `--offline --run` → **exit 9**（参数组合写错）
+    """
+
+    def test_dry_returns_before_vision(self):
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_tune.py").read_text(encoding="utf-8"))
+        i_dry = code.find("if args.dry:")
+        i_vis = code.find("Vision(), Input()")
+        self.assertGreater(i_dry, -1, "--dry 分支没了")
+        self.assertGreater(i_vis, -1)
+        self.assertLess(i_dry, i_vis,
+                        "--dry 又跑到 Vision() 后面了 —— 会先加载 OCR/抢前台")
+
+    def test_dry_says_no_side_effects(self):
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_tune.py").read_text(encoding="utf-8"))
+        self.assertIn("不改任何东西", code,
+                      "--dry 的说明没写清「不改任何东西」")
+
+    def test_offline_run_mutually_exclusive(self):
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_disc_daily.py").read_text(encoding="utf-8"))
+        self.assertIn("--offline 和 --run 不能一起用", code,
+                      "缺 --offline + --run 的互斥检查")
+        # 互斥必须在真跑之前。
+        # 锚点用**代码**不用注释 —— `_code()` 会剥掉注释，
+        # 我第一版拿 `# ---- 真跑 ----` 当锚点，find 返回 -1，
+        # 测试自己先炸了（不是被测代码的问题）。
+        i_guard = code.find("--offline 和 --run 不能一起用")
+        i_real = code.find("if not args.run:")
+        self.assertGreater(i_real, -1, "找不到「计划/真跑」的分界")
+        self.assertGreater(i_real, i_guard,
+                           "互斥检查排在「计划/真跑」分界后面了 —— 等于没拦住")
