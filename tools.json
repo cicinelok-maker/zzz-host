@@ -190,7 +190,9 @@
     0
    ],
    "purpose": "驱动盘筛选面板的词条选项地图",
-   "outputs": [],
+   "outputs": [
+    "state/filter_options.json"
+   ],
    "requires": [],
    "idempotent": true,
    "destructive": false
@@ -357,7 +359,9 @@
    "json_output": false,
    "exit_codes": [],
    "purpose": "代理人选择：按「等级标签」定位头像，不猜坐标",
-   "outputs": [],
+   "outputs": [
+    "state/agent_positions.json"
+   ],
    "requires": [],
    "idempotent": true,
    "destructive": false
@@ -594,7 +598,10 @@
     4
    ],
    "purpose": "核心技：A~F 六个圈的等级、材料需求、材料来源",
-   "outputs": [],
+   "outputs": [
+    "state/core_status_<agent>.json",
+    "state/material_boss_map.json"
+   ],
    "requires": [],
    "idempotent": true,
    "destructive": false
@@ -931,7 +938,9 @@
     4
    ],
    "purpose": "通用养成链条：指名 → 读缺口 → 排副本 → 出计划",
-   "outputs": [],
+   "outputs": [
+    "state/material_sources.json"
+   ],
    "requires": [],
    "idempotent": true,
    "destructive": false
@@ -1018,7 +1027,9 @@
     3
    ],
    "purpose": "枚举养成指南覆盖的角色（⊞ → 选择代理人 → 滚动读全）",
-   "outputs": [],
+   "outputs": [
+    "state/guide_agents.json"
+   ],
    "requires": [],
    "idempotent": true,
    "destructive": false
@@ -1067,7 +1078,9 @@
     4
    ],
    "purpose": "读养成指南「属性&等级」页 —— 每个关键属性的「当前 → 目标」进度条",
-   "outputs": [],
+   "outputs": [
+    "state/guide_stats.json"
+   ],
    "requires": [],
    "idempotent": true,
    "destructive": false
@@ -1208,7 +1221,9 @@
     2
    ],
    "purpose": "资源体检 + 等回体",
-   "outputs": [],
+   "outputs": [
+    "state/resource_cache.json"
+   ],
    "requires": [],
    "idempotent": true,
    "destructive": false
@@ -1234,7 +1249,9 @@
     3
    ],
    "purpose": "技能 / 核心技 强化：读材料需求 → 判断够不够 → 自动升级",
-   "outputs": [],
+   "outputs": [
+    "state/skill_status.json"
+   ],
    "requires": [],
    "idempotent": true,
    "destructive": false
@@ -1385,7 +1402,9 @@
     8
    ],
    "purpose": "音擎强化 + 改装（突破）——改版：一次选一个，在面板里升到底",
-   "outputs": [],
+   "outputs": [
+    "state/wengine_<agent>.json"
+   ],
    "requires": [],
    "idempotent": true,
    "destructive": false
@@ -1433,7 +1452,9 @@
     4
    ],
    "purpose": "角色选择器：列出所有能养的角色 + 各自进度，用来「点名字」",
-   "outputs": [],
+   "outputs": [
+    "state/agent_roster.json"
+   ],
    "requires": [],
    "idempotent": true,
    "destructive": false

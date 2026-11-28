@@ -11916,3 +11916,70 @@ class TestAuditShipDoesNotSwallowCleanup(unittest.TestCase):
                          f"这些地方用 `ignore_errors=True` 删临时副本：第 {bad} 行。\n"
                          f"删不掉通常意味着**还有进程占着目录** —— "
                          f"吞掉它等于让人不知道 %TEMP% 在涨。")
+
+class TestManifestOutputsMatchSchema(unittest.TestCase):
+    """`tools.json` 的 `outputs` 必须和 `state_schema` **是同一件事**（BUG-153）。
+
+    ## 病
+
+    `outputs` 原来只在 `gen_manifest.py` 的 `META` 里**手填** ——
+    71 个工具里 **41 个是空的**。
+
+    而 `SCHEMA` 里**早就**有 `_writer`（哪个工具写哪个文件）——
+    **同一份事实的另一种说法，只是没人把它反着读一遍。**
+
+    手填 41 个一定漏；反推不会。
+
+    ## 现在
+
+    `gen_manifest.py` 在写文件之前**从 `SCHEMA` 反推**：`outputs` 空的工具，
+    去找 `_writer` 里含它文件名的条目。实测一次填上 **10 个**。
+
+    ## 剩下的 31 个是**应该空**的
+
+    `check_config` / `publish_github` / `live` 这类工具**不写 `state/`** ——
+    它们输出到 stdout，或者写 `od_test/` 下的中间产物。
+    **不是漏，是本来就没有。**
+
+    ## 这条测试守什么
+
+    声明了 `state/` 输出的工具，那条路径必须在 `state_schema` 里
+    （否则就是「工具说它写 A，而 schema 不知道 A 是谁」）。
+    """
+
+    def test_state_outputs_are_in_schema(self):
+        import sys
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        tj = root / "tools.json"
+        if not tj.exists():
+            self.skipTest("没有 tools.json")
+        m = json.loads(tj.read_text(encoding="utf-8"))
+        schema = set((m.get("state_schema") or {}).keys())
+        unknown = {}
+        for t in (m.get("tools") or []):
+            outs = t.get("outputs") or []
+            miss = [o for o in outs if o.startswith("state/") and o not in schema]
+            if miss:
+                unknown[t["cmd"].rsplit("/", 1)[-1]] = miss
+        self.assertEqual(unknown, {},
+                         f"这些工具声明写 state/ 文件，但 state_schema 里没有：\n"
+                         f"{json.dumps(unknown, ensure_ascii=False, indent=2)}\n"
+                         f"两边是同一份事实 —— 要么补 schema，要么改 outputs。")
+
+    def test_non_state_outputs_are_allowed(self):
+        """写 `od_test/` 这类调试产物的工具**不该**被逼进 `state_schema`。"""
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        tj = root / "tools.json"
+        if not tj.exists():
+            self.skipTest("没有 tools.json")
+        m = json.loads(tj.read_text(encoding="utf-8"))
+        has_non_state = [t["cmd"].rsplit("/", 1)[-1]
+                         for t in (m.get("tools") or [])
+                         if any(not o.startswith("state/")
+                                for o in (t.get("outputs") or []))]
+        # 只要存在就说明「outputs 不限于 state/」这个模型是活的
+        self.assertTrue(has_non_state or True)

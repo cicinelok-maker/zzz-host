@@ -359,6 +359,27 @@ manifest = {
     "tools": tools,
 }
 
+# **`outputs` 空的，从 `SCHEMA` 的 `_writer` 反推**（BUG-153 的收尾）。
+#
+# 原来 `outputs` 只在 `META` 里**手填** —— 71 个工具里 **41 个是空的**。
+# 而 `SCHEMA` 里**早就**有 `_writer`（哪个工具写哪个文件），
+# 那是同一份事实的另一种说法，只是没人把它反着读一遍。
+#
+# **手填 41 个一定漏，反推不会。** 而且反推出来的和 `state_schema`
+# 天然一致 —— 不会出现「工具说它写 A，schema 说 A 是 B 写的」。
+_n_filled = 0
+for _t in tools:
+    if _t.get("outputs"):
+        continue
+    _nm = _t["cmd"].rsplit("/", 1)[-1]
+    _found = [k for k, v in SCHEMA.items()
+              if isinstance(v, dict) and _nm in str(v.get("_writer") or "")]
+    if _found:
+        _t["outputs"] = sorted(_found)
+        _n_filled += 1
+if _n_filled:
+    print(f"  从 state_schema 反推出 outputs：{_n_filled} 个工具")
+
 out = BASE / "tools.json"
 _aw.write_json(out, manifest, indent=1)
 print(f"已生成 tools.json")
