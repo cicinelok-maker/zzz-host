@@ -11006,3 +11006,63 @@ class TestMcpSchemaIsHonest(unittest.TestCase):
         import zzz_mcp
         self.assertEqual(int(m.group(1)), len(zzz_mcp.TOOLS),
                          "文件头写的工具个数和实际不一致")
+
+class TestGraduationLinesHaveOneSource(unittest.TestCase):
+    """毕业线只能有**一个来源**（BUG-113 顺带查出来的）。
+
+    ## 病
+
+    `zzz_status.py` 原来写死 `GRAD = [("小毕业", 28.0), ...]`，
+    而 `zzz_who.py` 是 `GRAD = THRESHOLDS["graduation"]`。
+    **同一个名字、两套数**：改 `disc_cfg.json` 之后 `zzz_who` 跟着变、
+    `zzz_status` 不变 —— 两边对同一个角色给出**不同的毕业判定**。
+
+    ## 为什么 `audit_all` 没抓到
+
+    它的常量冲突检查里有一句 `not v[0].isdigit()` ——
+    「不以数字开头的值都算间接」，于是**所有字符串常量都被放过**。
+    实测删掉那句会多报 27 个，绝大多数是 `BASE` / `BTN_UP` / `GRID`
+    这种「各工具本来就该不同」的误报。**所以那句不能删** ——
+    该修的是被它掩盖的真冲突。
+
+    ## 这里的断言用 AST，不用源串
+
+    用源串会踩自指陷阱：**注释里提到旧写法**就会被匹配到。
+    """
+
+    def _grad_node(self):
+        import ast as _ast
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        tree = _ast.parse((root / "zzz_status.py").read_text(encoding="utf-8"))
+        for node in _ast.walk(tree):
+            if isinstance(node, _ast.Assign):
+                if getattr(node.targets[0], "id", "") == "GRAD":
+                    return node.value
+        return None
+
+    def test_grad_reads_thresholds(self):
+        grad = self._grad_node()
+        self.assertIsNotNone(grad, "找不到 GRAD 的定义")
+        keys = set()
+        import ast as _ast
+        for node in _ast.walk(grad):
+            if isinstance(node, _ast.Subscript):
+                sl = node.slice
+                if isinstance(sl, _ast.Constant) and isinstance(sl.value, str):
+                    keys.add(sl.value)
+        for want in ("graduation", "combat_ready", "max"):
+            self.assertIn(want, keys,
+                          f"GRAD 没引用 THRESHOLDS[{want!r}]（实际：{sorted(keys)}）"
+                          " —— 又退回硬编码了？")
+
+    def test_no_hardcoded_numbers(self):
+        """GRAD 的每一项都必须是 `THRESHOLDS[...]`，不是数字字面量。"""
+        import ast as _ast
+        grad = self._grad_node()
+        self.assertIsNotNone(grad)
+        lits = [n.value for n in _ast.walk(grad)
+                if isinstance(n, _ast.Constant)
+                and isinstance(n.value, float)]
+        self.assertEqual(lits, [],
+                         f"GRAD 里有写死的浮点数：{lits}")

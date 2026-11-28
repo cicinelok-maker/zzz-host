@@ -29,7 +29,24 @@ from core.slots import slot_xy  # noqa: E402
 
 R_DETAIL = (500, 120, 900, 980)
 
-GRAD = [("小毕业", 28.0), ("实战够用", 32.0), ("大毕业", 37.0)]
+# **毕业线从 `THRESHOLDS` 来，不要硬编码**（BUG-113 顺带查出来的）。
+#
+# 原来写死 `[("小毕业", 28.0), ("实战够用", 32.0), ("大毕业", 37.0)]`，
+# 而 `zzz_who.py` 用的是 `THRESHOLDS["graduation"]` / `["combat_ready"]` / `["max"]`。
+#
+# **同一个名字、两套数**：改 `disc_cfg.json` 之后 `zzz_who` 跟着变、
+# `zzz_status` 不变，两边对同一个角色给出不同的毕业判定。
+#
+# `audit_all` 的常量冲突检查本该抓到这一条 —— 但它的豁免里有一句
+# `not v[0].isdigit()`（「不以数字开头的值都算间接」），把所有字符串常量
+# 都放过了。那句话**不能删**（实测删掉会多报 27 个，绝大多数是
+# `BASE` / `BTN_UP` / `GRID` 这种「各工具本来就该不同」的误报），
+# 所以这里靠人工修掉真冲突。
+from core.disc_cfg import THRESHOLDS as _TH
+
+GRAD = [("小毕业", _TH["graduation"]),
+        ("实战够用", _TH["combat_ready"]),
+        ("大毕业", _TH["max"])]
 
 
 def _warn_unknown(agent: str) -> None:
