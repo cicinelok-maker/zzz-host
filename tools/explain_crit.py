@@ -58,8 +58,21 @@ print("-" * 66)
 buckets = {"全歪": [], "全中": [], "部分命中": [], "没升过": []}
 for it in d:
     subs = it["subs"]
+    # **分子分母必须同一个口径**（BUG-147）。
+    #
+    # 原来：
+    #     tot = sum(s["rolls"])                        <- 口径 A：升级次数
+    #     eff = sum((1 + s["rolls"]) * is_effective)   <- 口径 B：存在 1 分 + 每升 1 次 1 分
+    #
+    # 混着算，命中率**恒大于 100%**：一条「攻击力+2」-> eff=3、tot=2 -> 150%。
+    # 而 docstring 写的意图是口径 A（「总升级 = 5，有效 = 2 -> 40%」）。
+    #
+    # 顺带：下面判「全中」用的是 `abs(eff - tot) < 1e-6` ——
+    # 口径混着算时**永远不相等**，所以「全中」那一桶几乎是空的。
+    # 统一口径之后那个判断才真的在为「全中」服务。
     tot = sum(s["rolls"] for s in subs)
-    eff = sum((1 + s["rolls"]) * ds.is_effective(s["name"], GOOD, HALF) for s in subs)
+    eff = sum(s["rolls"] * ds.is_effective(s["name"], GOOD, HALF)
+              for s in subs)
     rate = (eff / tot * 100) if tot else 0
 
     if it["level"] == 0 or tot == 0:

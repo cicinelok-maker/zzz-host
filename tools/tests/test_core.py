@@ -10250,3 +10250,38 @@ class TestSelftestAuditCoversAllRules(unittest.TestCase):
                    if f"ap.rule_{r.lower()}" not in st]
         self.assertEqual(missing, [],
                          f"这些规则在 selftest_audit 里没有样本：{missing}")
+
+class TestPanelOptionsCoverAllSubstats(unittest.TestCase):
+    """筛选面板选项表必须覆盖**所有角色用到的副词条**（BUG-148）。
+
+    ## 病
+
+    `filter_terms.STAT_OPTIONS_HINT` 是「筛选面板上有哪些选项」的表，
+    有 19 项、含「穿透率」但**没有「穿透值」**。
+
+    而 `vocab.STATS` 里两者都有（一个是百分比、一个是固定值），
+    **37/64 个角色**的有效/次选副词条里写着「穿透值」——
+
+    于是它们被算成「面板里没有的」，`filter_options.json` 告警，
+    而那其实就是面板上那一项。**补上后误标 37/64 -> 0/64。**
+    """
+
+    def test_every_roster_substat_is_a_panel_option(self):
+        import json
+        import pathlib
+        import re
+        root = pathlib.Path(__file__).resolve().parent.parent
+        t = (root / "filter_terms.py").read_text(encoding="utf-8")
+        m = re.search(r"STAT_OPTIONS_HINT\s*=\s*\[(.*?)\]", t, re.S)
+        self.assertIsNotNone(m, "读不到 STAT_OPTIONS_HINT")
+        opts = set(re.findall(r'"([^"]+)"', m.group(1)))
+        meta = json.loads((root / "disc_meta.json").read_text(encoding="utf-8"))
+        miss = {}
+        for name, cfg in (meta.get("角色") or {}).items():
+            subs = ((cfg.get("有效副词条") or [])
+                    + (cfg.get("次选副词条") or []))
+            bad = [x for x in subs if x not in opts]
+            if bad:
+                miss[name] = bad
+        self.assertEqual(miss, {},
+                         f"这些角色的副词条不在面板选项表里（会被误标）：{miss}")
