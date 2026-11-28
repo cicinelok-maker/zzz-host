@@ -59,7 +59,42 @@ OneDragon v2.x 都有。`check_config.py` 会实测这个模块能不能加载�
 
 ---
 
-## 第二步：拿本项目
+## 第二步：装 Python 依赖
+
+**这一步原来漏了**（BUG-192）—— 190 行的安装文档里**没有一句 `pip install`**，
+而项目要 `numpy` / `Pillow` / `opencv-python` / `vgamepad`，
+新机器上第 4 步「验证」会直接报 `ModuleNotFoundError`。
+
+```bash
+pip install -r requirements.txt
+```
+
+**用哪个 `pip`？** 用你后面跑工具的那个 Python 的 `pip` ——
+也就是 `paths.json` 里 `zzz_python` 指的那个。
+
+如果直接用 OneDragon 自带的 venv（**推荐**），就是：
+
+```bash
+E:\OneDragon\ZenlessZoneZero-OneDragon-v2.6.1-Full\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+### 依赖清单（`requirements.txt`）
+
+| 包 | 干什么 |
+|---|---|
+| `numpy` | 图像数组 |
+| `Pillow` | 截图解码 / 保存 |
+| `opencv-python` | 模板匹配 |
+| `vgamepad` | 虚拟手柄（游戏只认手柄输入的那几个动作） |
+| `lark-oapi` | 飞书通知（**可选**，不用可以删掉这行） |
+
+**OCR 不用装。** 本项目的 OCR 和截图都走 OneDragon，它自带的 venv 里已经有 ——
+所以「用 OneDragon 的 python 跑」是最省事的做法。
+
+**`pyautogui` 不在 `requirements.txt` 里** —— 只有 `enter_loop`（反复点「进入游戏」）
+那条本地开发路径用它，发布版不需要。
+
+## 第三步：拿本项目
 
 ```bash
 git clone <本项目地址> zzz-host
@@ -68,7 +103,7 @@ cd zzz-host
 
 ---
 
-## 第三步：配置路径
+## 第四步：配置路径
 
 复制模板：
 
@@ -103,7 +138,7 @@ set GAME_EXE=A:\miHoYo Launcher\games\ZenlessZoneZero Game\ZenlessZoneZero.exe
 
 ---
 
-## 第四步：验证
+## 第五步：验证
 
 ```bash
 python tools/check_config.py
@@ -129,7 +164,7 @@ python tools/smoke_test.py
 
 ---
 
-## 第五步：第一次用
+## 第六步：第一次用
 
 ```bash
 # 1 确保游戏开着（没开就自动启动 + 点进入游戏）

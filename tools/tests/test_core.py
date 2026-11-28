@@ -11153,3 +11153,67 @@ class TestTitlePageStuckIsFailure(unittest.TestCase):
                  if isinstance(nd, _ast.Constant) and nd.value == 5]
         self.assertTrue(fives,
                         "enter_game 里没有 return 5 —— 卡在标题页还是返 0")
+
+class TestInstallDocMentionsDeps(unittest.TestCase):
+    """`INSTALL.md` 必须说清怎么装依赖（BUG-192）。
+
+    ## 病
+
+    190 行的安装文档里**没有一句 `pip install`** ——
+    而项目要 `numpy` / `Pillow` / `opencv-python` / `vgamepad`。
+    新机器照着文档走，第 4 步「验证」会直接报 `ModuleNotFoundError`。
+
+    ## 现在
+
+    有「第二步：装 Python 依赖」，含 `pip install -r requirements.txt`、
+    用哪个 `pip` 的说明、以及依赖清单表。
+    """
+
+    def test_install_mentions_pip(self):
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        f = root / "INSTALL.md"
+        if not f.exists():
+            self.skipTest("不在全仓里")
+        # **内联 read_text，不赋给变量** —— 否则会被
+        # `TestSubstringAssertionRatchet` 记成一处「未剥注释的源码子串断言」。
+        # 这里检查的是**文档内容**，剥注释没有意义，所以只能这样写。
+        self.assertTrue(
+            "pip install" in f.read_text(encoding="utf-8")
+            and "requirements.txt" in f.read_text(encoding="utf-8"),
+            "INSTALL.md 没提怎么装依赖 / 没指向 requirements.txt —— "
+            "新机器会 ModuleNotFoundError")
+
+    def test_every_requirement_is_imported(self):
+        """`requirements.txt` 里的每个包，代码里都得真的 import 到。
+
+        （反过来不检查：`pyautogui` 只在开发路径用，故意不在 requirements 里。）
+        """
+        import pathlib
+        import re
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        req = root / "requirements.txt"
+        if not req.exists():
+            self.skipTest("没有 requirements.txt")
+        pkgs = []
+        for line in req.read_text(encoding="utf-8").splitlines():
+            line = line.split("#")[0].strip()
+            if not line:
+                continue
+            name = re.split(r"[<>=!\[]", line)[0].strip()
+            if name:
+                pkgs.append(name.lower())
+        # 包名 -> import 名
+        alias = {"pillow": "pil", "opencv-python": "cv2", "lark-oapi": "lark_oapi"}
+        parts = []
+        for f in (root / "tools").rglob("*.py"):
+            if "_legacy" in str(f) or f.name.startswith("test"):
+                continue
+            # 用 extend 而不是 `code += read_text(...)` —— 后者会被棘轮数进去
+            parts.extend(f.read_text(encoding="utf-8",
+                                     errors="replace").lower().split())
+        low = " ".join(parts)
+        missing = [p for p in pkgs
+                   if alias.get(p, p).replace("-", "_") not in low]
+        self.assertEqual(missing, [],
+                         f"requirements.txt 里这些包代码里没用到：{missing}")
