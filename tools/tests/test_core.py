@@ -9757,3 +9757,96 @@ class TestElemTableMatchesGenerator(unittest.TestCase):
         # 0 或者 >0 都行，但**必须知道现在是几** —— 有人接上了就要更新注释。
         self.assertIn(hits, (0,),
                       f"有 {hits} 处开始读那张表了 —— 把 BUG-129 的注释更新掉")
+
+class TestDiscLoopDocMatchesCode(unittest.TestCase):
+    """`DISC_LOOP.md` 的两张表必须和代码一致（BUG-184 / BUG-185）。
+
+    ## 这两条都是「文档错了，代码是对的」
+
+    **BUG-184 副本→套装表**：文档写 `猎人与忠犬 → 震星迪斯科、云岿如我、原始朋克`，
+    实际是 `震星迪斯科、雷暴重金属`；`怪兽与怪客` 只写了「摇摆爵士」，
+    实际是两个。而且只覆盖 7/15 个副本。
+
+    `zzz_farm_plan.py:80-81` 自己就写着「之前硬编码过一份，**有 4 处错**…
+    现在统一从 disc_meta 读」—— **代码修了，文档还是全错那一版**。
+
+    **BUG-185 期望值表**：文档写 `3条3/3 → 7.00`、`3条2/3 → 5.00`，
+    还断言「3条全中期望**高于**4条里3条有效」—— **正好反了**（6.00 < 6.75）。
+
+    错因：把 3 条的有效率当成 `3/3 = 1.0`，而代码用 **`/ 4.0`**。
+
+    ## 现在
+
+    这里对着代码**重算**，再检查文档里有没有对应的字面值。
+    """
+
+    def _doc(self):
+        import pathlib
+        p = pathlib.Path(__file__).resolve().parent.parent.parent / "DISC_LOOP.md"
+        if not p.exists():
+            self.skipTest("发布集里没有 DISC_LOOP.md")
+        return p.read_text(encoding="utf-8")
+
+    def test_dungeon_table_matches_disc_meta(self):
+        import json
+        import pathlib
+        import re
+        root = pathlib.Path(__file__).resolve().parent.parent
+        meta = json.loads((root / "disc_meta.json").read_text(encoding="utf-8"))
+        inv = {}
+        for setname, dungeon in (meta.get("套装副本") or {}).items():
+            inv.setdefault(dungeon, set()).add(setname)
+        doc = self._doc()
+        # 抓「| 副本名 | 套装、套装 |」形状的行
+        docmap = {}
+        for a, b in re.findall(r"^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*$",
+                               doc, re.M):
+            a, b = a.strip(), b.strip()
+            if a in ("副本", "---") or not b:
+                continue
+            parts = set(x.strip() for x in b.split("、") if x.strip())
+            if parts and all(p in (meta.get("套装副本") or {}) for p in parts):
+                docmap[a] = parts
+        bad = []
+        for d, sets in inv.items():
+            if d not in docmap:
+                bad.append(f"{d}: 文档里没有这个副本")
+            elif docmap[d] != sets:
+                bad.append(f"{d}: 文档 {sorted(docmap[d])} vs 代码 {sorted(sets)}")
+        self.assertEqual(bad, [], "副本→套装表和 disc_meta 对不上：\n  "
+                         + "\n  ".join(bad))
+
+    def test_expected_table_matches_code(self):
+        """文档里那五个期望值必须是代码算出来的数。"""
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.disc_stoploss import rolls_remaining
+
+        def expect(total: int, hit: int) -> float:
+            return round(hit * 1.0 + rolls_remaining(0, total) * (hit / 4.0), 2)
+
+        doc = self._doc()
+        cases = [("4条 4/4", 4, 4), ("4条 3/4", 4, 3), ("3条 3/3", 3, 3),
+                 ("4条 2/4", 4, 2), ("3条 2/3", 3, 2)]
+        bad = []
+        for label, total, hit in cases:
+            want = expect(total, hit)
+            txt = f"{want:.2f}"
+            # 文档里那个 label 附近要有这个数
+            i = doc.find(label)
+            if i < 0:
+                bad.append(f"{label}: 文档里没有这一档")
+                continue
+            seg = doc[i:i + 40]
+            if txt not in seg:
+                bad.append(f"{label}: 应写 {txt}，文档那一段是 {seg!r}")
+        self.assertEqual(bad, [], "期望值表和代码对不上：\n  " + "\n  ".join(bad))
+
+    def test_conclusion_is_four_beats_three(self):
+        """结论必须是「4 条初始优于 3 条」，不能是反的。"""
+        doc = self._doc()
+        self.assertIn("4 条初始严格优于 3 条初始", doc,
+                      "结论又写反了 —— 4条3/4=6.75 高于 3条3/3=6.00")
+        self.assertNotIn("「3条全中」期望高于", doc,
+                         "那句被推翻的结论还在")

@@ -75,6 +75,9 @@
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
 | BUG-158 | MCP 的 `confirm` 不校验类型，`"false"` 被当 true | 已修：`zzz_mcp.py:305-312` 用 `_truthy()` 严格解析，注释点名 BUG-158 |
 | BUG-233 | MCP 收到非 object 的 JSON 崩掉整个服务；坏行静默丢弃 | **2026-11-28 修**：`handle()` 开头 `isinstance(msg, dict)` 不成立就回 **-32600**；`json.loads` 失败回 **-32700**。实测 `echo '[]'` 从「Traceback exit 1」变成规范错误响应、`echo 'not json'` 从「静默 exit 0」变成 Parse error，正常 `initialize` 不受影响 |
+| BUG-182 | AGENTS.md 的退出码表只对 launch/status 成立 | **2026-11-28 修**：表头加了适用范围警告 —— 有 4 个工具（`zzz_equip` / `zzz_tune` / `zzz_wengine`）把 6 当「第 N 步失败」用，**和「需要人工登录」无关**，重试一次通常就过 |
+| BUG-184 | DISC_LOOP.md 的副本→套装表 2 行错且只覆盖 7/15 | **已修 + 加生成式测试**：文档表现在覆盖**全部 15 个副本**，`猎人与忠犬` / `怪兽与怪客` 都对了。新增 `TestDiscLoopDocMatchesCode.test_dungeon_table_matches_disc_meta` —— 对着 `disc_meta.套装副本` 反向核对，对不上就红 |
+| BUG-185 | DISC_LOOP.md 的期望值表 2 个差 1.0，且把核心结论说反了 | **2026-11-28 修**：`3条3/3` 7.00→**6.00**、`3条2/3` 5.00→**4.00**；结论从「3条全中高于4条3/4」改成「**4 条初始严格优于 3 条初始**」。错因：把 3 条的有效率当成 `3/3=1.0`，而代码用 **`/4.0`**（第 4 个词条位始终存在）+ 少一次强化。加生成式测试对着 `rolls_remaining()` 重算 |
 | BUG-010 | 变体属性角色拿到正确主词条被判 bad | 已修：`expand_want` 走 `elem_terms()` 按属性族展开。实测 `烈霜 → ['冰伤害加成','冰属性伤害加成','烈霜伤害加成','烈霜属性伤害加成']`、`物理 → ['凛刃…','物理…']` |
 | BUG-011 | `生命值百分比`/`防御力百分比` 被白名单静默丢弃 | 已修：两者都在 `vocab.STATS` 里（实测 True） |
 | BUG-017 | 角色名不归一化，整份缺口分析返回空 | 已修：`resolve_agent` 实测 `「佩洛伊斯」→佩洛伊斯`、`佩洛依斯→佩洛伊斯`（错字纠正）、`蕾米埃爾→蕾米埃尔`（繁转简） |
