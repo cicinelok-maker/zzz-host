@@ -10849,3 +10849,53 @@ class TestReleaseSensitivePatterns(unittest.TestCase):
         for ok in ("config.json", "tools/disc_meta.json", "README.md",
                    "tools/zzz_daily.py"):
             self.assertFalse(leaks(ok), f"{ok} 是该发布的，被误拦了")
+
+class TestCheckConfigSurvivesCorruptMeta(unittest.TestCase):
+    """`disc_meta.json` 坏了时，`check_config` 要**报出来**，不能自己崩（BUG-240）。
+
+    ## 病
+
+    `json.loads(meta_p.read_text())` 是**裸的** —— `disc_meta.json` 语法坏掉时
+    直接抛 `JSONDecodeError`。
+
+    而 `check_config` 的职责正是「环境有问题时告诉用户怎么修」。
+    它自己崩了，用户看到的是 30 行 traceback ——
+    那句「先跑 `check_config` 看看」也就没用了。
+
+    ## 还有一处自相矛盾
+
+    修好崩溃之后，它打完 `✘ disc_meta.json 读不了` 又打了
+    `✔ disc_meta.json：0 个角色` —— 读的人会以为「文件是好的，只是没配角色」，
+    方向完全反了。现在读不了就**不再打 ✔**。
+    """
+
+    def test_corrupt_meta_reports_not_crashes(self):
+        import shutil
+        import subprocess
+        import sys
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        meta = root / "tools" / "disc_meta.json"
+        if not meta.exists():
+            self.skipTest("发布集里没有 disc_meta.json")
+        bak = meta.with_suffix(".json.bak_test")
+        shutil.copy2(meta, bak)
+        try:
+            meta.write_text("{ this is not json", encoding="utf-8")
+            r = subprocess.run(
+                [sys.executable, "-u", "tools/check_config.py"],
+                cwd=str(root), capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=300)
+            out = (r.stdout or "") + (r.stderr or "")
+            self.assertNotIn("Traceback", out,
+                             "check_config 自己崩了 —— 它的职责就是报环境问题")
+            self.assertNotEqual(r.returncode, 0,
+                                "disc_meta 坏了还 exit 0")
+            self.assertIn("disc_meta", out)
+            # **不许在 ✘ 之后又来一个 ✔ disc_meta**
+            bad = [l for l in (r.stdout or "").splitlines()
+                   if l.strip().startswith("✔ disc_meta")]
+            self.assertEqual(bad, [],
+                             f"读不了却打了 ✔：{bad}（会让人以为文件是好的）")
+        finally:
+            shutil.move(str(bak), str(meta))

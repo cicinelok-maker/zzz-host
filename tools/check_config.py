@@ -154,9 +154,24 @@ def main() -> int:
     meta_p = HERE / "disc_meta.json"
     print()
     if meta_p.exists():
-        meta = json.loads(meta_p.read_text(encoding="utf-8"))
-        roles = (meta.get("角色") or {})
-        print(f"✔ disc_meta.json：{len(roles)} 个角色")
+        # **坏 JSON 不能把环境检查本身弄崩**（BUG-240）。
+        #
+        # 原来这里裸 `json.loads(read_text())` —— 而 `check_config` 的职责
+        # 正是「环境有问题时告诉用户怎么修」。它自己崩了，用户看到的是
+        # 30 行 traceback，最后那句「先跑 check_config 看看」也没用了。
+        try:
+            meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        except Exception as e:
+            print(f"✘ disc_meta.json 读不了：{type(e).__name__}: {e}")
+            print("   这个文件是发布集的一部分，正常不会坏 —— 重新 pull 一次。")
+            meta = None
+            fatal += 1        # 这个文件用计数器记致命项（不是函数）
+        roles = ((meta or {}).get("角色") or {})
+        # **读不了就别再说「✔ ... 0 个角色」**（BUG-240）——
+        # 上面刚打了 ✘ 读不了，紧接着一个 ✔ 0 个角色，
+        # 读的人会以为「文件是好的，只是没配角色」，方向完全反了。
+        if meta is not None:
+            print(f"✔ disc_meta.json：{len(roles)} 个角色")
         # 分三级：
         #   完整（有专门配装）→ 精确判定
         #   只有定位（靠职业模板）→ 能跑，精度略低
