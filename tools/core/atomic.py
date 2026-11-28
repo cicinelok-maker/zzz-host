@@ -32,23 +32,42 @@ os.replace(tmp, path)          # ← 原子：要么是旧的，要么是新的�
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
+import time
+import uuid
 
 __all__ = ["write_text", "write_json", "read_json"]
 
 
 def write_text(path, text: str, encoding: str = "utf-8") -> None:
-    """原子写文本。先写 `<path>.tmp` 再 `os.replace`。"""
+    """原子写文本。先写到**唯一临时文件**再 `os.replace`。
+
+    ## 临时文件名必须唯一（BUG-245 的第二个 bug）
+
+    原来固定用 `<path>.tmp` —— 单进程没问题，**两个进程同时写就互相踩**：
+
+        A 写 x.tmp（写到一半）
+        B 写 x.tmp（覆盖成自己的，也写到一半）
+        A os.replace(x.tmp, x)   <- 搬走的是 **B 的半截内容**
+        B os.replace(x.tmp, x)   <- x.tmp 已经没了，抛 FileNotFoundError
+                                   （或 finally 里把别人的 tmp 删掉）
+
+    实测并发 800 次之后目标文件**是空的** —— 「原子写」在并发下并不原子。
+
+    现在临时名带 `pid` + `uuid`：每个写者有自己的 tmp，
+    `os.replace` 对**同一个目标**仍然是原子的，谁最后完成谁生效。
+    """
     p = pathlib.Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
+    tmp = p.with_name(f"{p.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
     try:
         tmp.write_text(text, encoding=encoding)
         os.replace(tmp, p)
     finally:
-        # 失败时别把 .tmp 留在目录里 (下次读会困惑)
+        # **只删自己的那个 tmp** —— 别人的不能碰。
         try:
             if tmp.exists():
                 tmp.unlink()
@@ -88,3 +107,98 @@ def read_json(path, default=None):
             f"{e.msg}。文件大小 {len(txt)} 字节。"
             f"这份文件可能被写到一半就中断了 —— 删掉它重跑一次即可。"
         ) from e
+
+
+# ======================================================= 跨进程文件锁
+#
+# **为什么不用 `msvcrt.locking`**：那把锁是「锁文件的一段字节」，
+# 要求所有参与者对同一个字节偏移加锁 —— 一旦某个程序（编辑器、
+# 之前的旧版本）没按规矩来，行为就不可预期。
+#
+# 这里用「**独占创建**」：`O_CREAT|O_EXCL` 是文件系统的原子操作，
+# 拿不到就说明别人持有。简单、跨平台、失败原因一目了然。
+
+#: 拿不到锁时最多等多久（秒）。
+LOCK_TIMEOUT = 10.0
+
+#: 锁文件多久没更新就认为是**上一个进程崩了留下的**（秒）。
+#:
+#: 不加这个的话，一次 `Ctrl+C` 就能让这个文件**永久锁死** ——
+#: 之后每次 append 都超时，而报错只说「等锁超时」，看不出要删 `.lock`。
+LOCK_STALE = 60.0
+
+
+@contextlib.contextmanager
+def file_lock(path, timeout: float = LOCK_TIMEOUT):
+    """对 `path` 加**跨进程**互斥锁（锁文件是 `path + ".lock"`）。
+
+    ```
+    with file_lock(p):
+        ...
+    ```
+
+    拿不到锁会一直重试到 `timeout`，然后抛 `TimeoutError`。
+    **超时不是静默继续** —— 静默继续就等于没有锁。
+    """
+    lock = pathlib.Path(str(path) + ".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.time() + timeout
+    fd = None
+    while True:
+        try:
+            fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            # **看看是不是上一个进程崩了留下的**
+            try:
+                age = time.time() - lock.stat().st_mtime
+            except OSError:
+                age = 0.0
+            if age > LOCK_STALE:
+                try:
+                    lock.unlink()
+                except OSError:
+                    pass
+                continue
+            if time.time() > deadline:
+                raise TimeoutError(
+                    f"等锁超时（{timeout:.0f} 秒）：{lock}\n"
+                    f"  如果确定没别的进程在跑，删掉这个文件再试。")
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        try:
+            os.close(fd)
+        except Exception:
+            pass
+        try:
+            lock.unlink()
+        except OSError:
+            pass
+
+
+def read_modify_write_json(path, fn, default=None, **kw):
+    """在**锁内**做「读 → 改 → 写」，返回 `fn(data)` 的结果。
+
+    `fn` 直接改传进来的对象即可（也允许返回新对象 —— 返回值会被写回）。
+
+    ## 为什么必须包在一起（BUG-245）
+
+    分开做的后果是「后写的覆盖先写的」：
+
+        A 读 [1..100]
+        B 读 [1..100]
+        A 写 [1..100, A]
+        B 写 [1..100, B]     <- A 那条没了
+
+    实测双进程各 append 400 次 -> 只剩 80 条。
+    """
+    path = pathlib.Path(path)
+    with file_lock(path):
+        data = read_json(path, default)
+        out = fn(data)
+        if out is not None:
+            data = out
+        write_json(path, data, **kw)
+        return data

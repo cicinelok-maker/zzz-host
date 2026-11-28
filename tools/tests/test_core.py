@@ -9416,3 +9416,108 @@ class TestArgErrorsUseCodeNine(unittest.TestCase):
 #
 # 按「只许降不许涨」的规矩，删掉它而不是抬高基线：
 # AGENTS.md 的改动在 diff 里看得见，为它涨棘轮不划算。
+
+class TestAtomicWriteUnderConcurrency(unittest.TestCase):
+    """`atomic` 的写必须能在**多进程**下不丢数据（BUG-245）。
+
+    ## 两个 bug 叠在一起
+
+    **① 读-改-写没有锁**
+
+    `append_progress()` 原来是：
+
+        data = load_progress()       # 读
+        data.append(rec)             # 改
+        _atomic.write_json(...)      # 写
+
+    两个进程交错就是「后写的覆盖先写的」。审计实测双进程各 append 400 次
+    → 文件里只剩 **80 条**（丢 90%）。
+
+    **② 临时文件名固定**
+
+    `write_text` 用 `<path>.tmp`。两个进程同时写会互相踩：
+    A 搬走的是 **B 的半截内容**，B 再 `os.replace` 抛 FileNotFoundError。
+    **「原子写」在并发下并不原子。**
+
+    实测：并发 800 次之后目标文件**是空的**。
+
+    ## 现在
+
+    · `file_lock()`：`O_CREAT|O_EXCL` 跨进程互斥，60 秒 `LOCK_STALE` 破死锁
+    · `read_modify_write_json()`：读→改→写整个包在锁里
+    · `write_text` 临时名带 `pid + uuid`
+    """
+
+    def _mod(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import atomic
+        return atomic
+
+    def test_file_lock_is_exclusive(self):
+        """同一进程里再拿一次同一个锁，要等超时。"""
+        import tempfile
+        import pathlib
+        atomic = self._mod()
+        tgt = pathlib.Path(tempfile.gettempdir()) / "_locktest_b245.json"
+        lockp = pathlib.Path(str(tgt) + ".lock")
+        for p in (tgt, lockp):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+        with atomic.file_lock(tgt):
+            with self.assertRaises(TimeoutError):
+                with atomic.file_lock(tgt, timeout=0.2):
+                    pass
+        # 出来后锁要释放
+        self.assertFalse(lockp.exists(), "锁文件没删 —— 下次会等 60 秒")
+
+    def test_read_modify_write_keeps_all(self):
+        import tempfile
+        import pathlib
+        import json
+        atomic = self._mod()
+        tgt = pathlib.Path(tempfile.gettempdir()) / "_rmwtest_b245.json"
+        for suffix in ("", ".lock"):
+            try:
+                pathlib.Path(str(tgt) + suffix).unlink()
+            except OSError:
+                pass
+        tgt.write_text("[]", encoding="utf-8")
+
+        def _add(x):
+            def fn(d):
+                if not isinstance(d, list):
+                    d = []
+                d.append(x)
+            return fn
+
+        for i in range(10):
+            atomic.read_modify_write_json(tgt, _add(i), default=[])
+        got = json.loads(tgt.read_text(encoding="utf-8"))
+        self.assertEqual(len(got), 10, f"丢了：{got}")
+        for suffix in ("", ".lock"):
+            try:
+                pathlib.Path(str(tgt) + suffix).unlink()
+            except OSError:
+                pass
+
+    def test_temp_name_is_unique(self):
+        """`write_text` 的临时名不能是固定的 `<path>.tmp`。"""
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "core" / "atomic.py").read_text(encoding="utf-8"))
+        self.assertIn("os.getpid()", code,
+                      "临时名里没有 pid —— 两个进程会撞同一个 .tmp")
+        self.assertIn("uuid", code, "临时名里没有 uuid")
+        self.assertNotIn('p.name + ".tmp"', code,
+                         "又用固定临时名了 —— 并发会互相踩")
+
+    def test_append_progress_uses_lock(self):
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_disc_daily.py").read_text(encoding="utf-8"))
+        self.assertIn("read_modify_write_json", code,
+                      "append_progress 又变回无锁的读-改-写了")

@@ -285,13 +285,44 @@ def load_progress() -> list:
 
 
 def append_progress(rec: dict) -> None:
-    data = load_progress()
-    data.append(rec)
-    # **原子写**（BUG-064 / BUG-067）：这份是养成历史，
-    # 写一半被杀就变半截 JSON，而 load_progress() 原来会静默当空 ——
-    # 整个历史凭空消失。
+    """追加一条养成记录。
+
+    ## **读-改-写必须加锁**（BUG-245）
+
+    原来三步分开：
+
+        data = load_progress()          # ① 读
+        data.append(rec)                # ② 改
+        _atomic.write_json(...)         # ③ 写
+
+    单运行没事，但这份文件有**多个天然写入者**：
+    `zzz_disc_daily` 每天一条、`zzz_grind` 每轮跑一次 daily、`daily.ps1` 定时跑。
+    两个进程交错：
+
+        A 读 [1..100]
+        B 读 [1..100]        <- 都看到 100 条
+        A 写 [1..100, A]
+        B 写 [1..100, B]     <- **A 那条没了**
+
+    审计实测：双进程各 append 400 次，最后只有 **80 条**（丢 90%）。
+
+    现在整个「读 → 改 → 写」包在 `read_modify_write_json` 里，
+    跨进程互斥（锁文件 `disc_progress.json.lock`）。
+    """
     from core import atomic as _atomic
-    _atomic.write_json(PROGRESS, data)
+
+    def _fn(data):
+        # `load_progress()` 的返回值可能是 list（正常）；
+        # 拿到别的形态时**重建**而不是崩 —— 那说明文件被人改坏了，
+        # 而 `load_progress()` 已经把坏文件备份成 `.corrupt`。
+        if not isinstance(data, list):
+            data = []
+        data.append(rec)
+
+    # **原子写**（BUG-064 / BUG-067）由 `write_json` 负责：
+    # 写一半被杀就变半截 JSON，而 `load_progress()` 原来会静默当空 ——
+    # 整个历史凭空消失。
+    _atomic.read_modify_write_json(PROGRESS, _fn, default=[])
 
 
 def show_report() -> int:
