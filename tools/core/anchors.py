@@ -251,7 +251,16 @@ ANCHORS: list[Anchor] = [
     Anchor("驱动仓库", R_TITLE, must=("驱动仓库[",), forbidden=("稀有度",),
            note="驱动盘仓库列表（无筛选面板时）"),
 
-    Anchor("音擎仓库", R_TITLE, must=("音擎仓库[",), forbidden=("稀有度",)),
+    Anchor("音擎仓库", R_TITLE, must=("音擎仓库[",), forbidden=("稀有度",),
+           note="右侧**已经是详情面板**（真机 2026-11-29：选中即显示"
+                "基础攻击力/高级属性）—— 没有独立的「音擎详情」屏幕"),
+
+    # **音擎回收页**（真机 2026-11-29 取字：顶部「音擎回收0/300」）。
+    #
+    # 它原来在 `KNOWN_GHOSTS` 里 —— `describe()` 靠指纹认得出，
+    # 但 `go_to()` 只认 `ANCHORS` 的名字，所以永远到不了。
+    Anchor("音擎回收", R_TITLE, must=("音擎回收",),
+           note="音擎仓库底部「回收」按钮进入"),
 
     Anchor("主菜单", R_MENUBAR, must=("邮件", "成就", "绳网", "仓库"),
            note="底部图标栏（标签在 y≈1035，区域必须覆盖到）"),
