@@ -74,6 +74,20 @@ META = {
         "requires": ["game_exe"],
         "idempotent": True,
     },
+    "zzz_mcp.py": {
+        # **MCP 入口不是只读的**（BUG-165）。
+        #
+        # 它自己不起游戏，但它暴露的 `zzz_daily_run` **会真跑** ——
+        # 原来标成 `destructive=False, idempotent=True`，
+        # 于是任何按 manifest 判断「这个工具安不安全」的调用方
+        # 都会以为它无害。
+        "destructive": True,
+        "idempotent": False,
+        "purpose": "MCP 服务器（stdio）：暴露 9 个高层工具给外部 agent —— "
+                   "**其中 zzz_daily_run 会真跑，和直接调 CLI 等价**",
+        "outputs": [],
+        "requires": [],
+    },
     "zzz_equip.py": {
         "purpose": "给某个位号装指定的盘",
         "outputs": [],

@@ -1141,11 +1141,11 @@
     0,
     124
    ],
-   "purpose": "MCP 服务器：把这套 CLI 工具暴露给任何 MCP 客户端（DSH / Claude / Cursor…）",
+   "purpose": "MCP 服务器（stdio）：暴露 9 个高层工具给外部 agent —— **其中 zzz_daily_run 会真跑，和直接调 CLI 等价**",
    "outputs": [],
    "requires": [],
-   "idempotent": true,
-   "destructive": false
+   "idempotent": false,
+   "destructive": true
   },
   {
    "name": "zzz_plan",

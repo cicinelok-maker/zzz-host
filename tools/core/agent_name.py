@@ -89,6 +89,19 @@ def normalize_name(name: str) -> str:
     s = s.replace("《", "").replace("》", "")
     # 去空格和全角空格
     s = re.sub(r"[\s\u3000]+", "", s)
+    # **中点有好几种写法，统一成 `·`**（BUG-106）。
+    #
+    # 游戏里、WIKI 上、用户手打的「中点」至少这四种：
+    #     ·  U+00B7   MIDDLE DOT          （标准）
+    #     ‧  U+2027   HYPHENATION POINT
+    #     •  U+2022   BULLET
+    #     ．  U+FF0E   FULLWIDTH FULL STOP
+    # 外加半角 `.`。
+    #
+    # 不归一的话 `星徽‧比利` / `星徽.比利` 都认不出 —— 而它们指的是
+    # **同一个角色**。实测 5 种真实写法里原来有 2 种对不上。
+    # 半角 `.` 也算 —— 中文角色名里出现 `.` 几乎一定是中点打错了。
+    s = re.sub(r"[\u2027\u2022\u30fb\uff65\uff0e.]", "\u00b7", s)
     # 繁转简
     s = _to_simplified(s)
     return s
