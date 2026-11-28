@@ -11572,3 +11572,62 @@ class TestStatusUsesCfgOf(unittest.TestCase):
         self.assertEqual(bad, [],
                          f"这些地方直接下标取 cfg 的字段（改名就 KeyError）："
                          f"{bad} —— 用 `cfg.get(...)` 或 `cfg_of`")
+
+class TestOnlyOneStopLoss(unittest.TestCase):
+    """「这块盘还该不该继续升」只能有**一份**实现（BUG-104）。
+
+    ## 病
+
+    原来有两份，判据完全不同：
+
+    ```
+    core/disc_stoploss.should_stop()      看「期望最终值 vs keep_line 线」
+    disc_gaps.should_stop_upgrading()     看「实际命中数 + junk 线」
+    ```
+
+    同一块盘会被两条规则给出**相反结论**。而 `disc_gaps` 的那个「演示」
+    打出来的正是第二份的结论 —— 看的人以为那才是真的。
+
+    ## 顺带 BUG-156
+
+    那个演示还硬编码 `2.0 + eff_rolls` 当 eff 起点 —— **2.0 是凭空来的**。
+    现在演示直接调 `should_stop`，线上是 `THRESHOLDS["junk"]`。
+
+    ## 这条测试守什么
+
+    全仓只许 `core/disc_stoploss.py` 定义止损判据。
+    """
+
+    STOP_NAMES = ("should_stop", "should_stop_upgrading", "should_keep_upgrading")
+    AUTHORITATIVE = "disc_stoploss.py"
+
+    def test_only_one_implementation(self):
+        import ast as _ast
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for f in sorted(root.rglob("*.py")):
+            if (f.name.startswith("test") or "_legacy" in str(f)
+                    or f.name == self.AUTHORITATIVE):
+                continue
+            try:
+                tree = _ast.parse(
+                    f.read_text(encoding="utf-8", errors="replace"))
+            except SyntaxError:
+                continue
+            for node in _ast.walk(tree):
+                if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                    if node.name in self.STOP_NAMES:
+                        bad.append(f"{f.name}:{node.lineno} {node.name}")
+        self.assertEqual(bad, [],
+                         f"止损判据又出现了第二份实现：{bad}\n"
+                         f"两块盘会被两条规则给出相反结论 —— "
+                         f"统一用 `core.disc_stoploss.should_stop`")
+
+    def test_demo_calls_the_real_one(self):
+        """`disc_gaps` 的演示要**调真的**，不许自己算。"""
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "disc_gaps.py").read_text(encoding="utf-8"))
+        self.assertIn("should_stop", code,
+                      "disc_gaps 没引用 should_stop —— 演示在自说自话")

@@ -81,26 +81,18 @@ def tune_plan(agent: str, slots: list[dict]) -> dict:
     }
 
 
-def should_stop_upgrading(level: int, cap: int, eff: float,
-                          eff_rolls: float) -> tuple[bool, str]:
-    """升级中途止损判断。
-
-    level      当前等级
-    cap        满级（15）
-    eff        口径B 有效值
-    eff_rolls  有效属性上的升级次数（不含存在分）
-    """
-    remain = (cap - level) // 3      # 还能升几次
-    if level <= 0:
-        return False, ""
-    # Lv6 之后（约 2~3 次强化落位）仍然一次没命中
-    if level >= 6 and eff_rolls == 0:
-        return True, f"Lv{level} 已强化 {level//3} 次，有效属性一次没命中"
-    # Lv9 之后有效值还很低
-    if level >= 9 and eff < THRESHOLDS["junk"] and remain <= 1:
-        return True, f"Lv{level} 有效 {eff} 低于及格线，且只剩 {remain} 次"
-    return False, ""
-
+# **第二份止损实现删掉了**（BUG-104）。
+#
+# 原来这里有一份 `should_stop_upgrading()`，判据和
+# `core/disc_stoploss.should_stop()` **完全不同**：
+#
+#     core        看「期望最终值 vs 5.0 线」
+#     disc_gaps   看「实际命中数 + junk 线」
+#
+# 两块盘会被两条规则给出**相反结论** —— 而下面那个「演示」
+# 打出来的正是第二份的结论，让人以为那才是真的。
+#
+# 现在演示直接调 `core.disc_stoploss.should_stop`，只有一个真相。
 
 def main() -> int:
     """命令行：演示两个功能。"""
@@ -129,12 +121,20 @@ def main() -> int:
     print()
 
     print("=== 升级止损演示（#2）===")
-    for lv in (3, 6, 9, 12):
-        for eff_rolls in (0, 1, 2):
-            stop, why = should_stop_upgrading(lv, 15, 2.0 + eff_rolls, eff_rolls)
-            mark = "停" if stop else "继续"
-            print(f"  Lv{lv} 命中{eff_rolls}次 → {mark}"
-                  + (f"（{why}）" if why else ""))
+    # **调真的那份**（BUG-104 / BUG-156）。
+    #
+    # 原来这里硬编码 `2.0 + eff_rolls` 当 eff 起点 —— 2.0 是凭空来的，
+    # 而且用的是已经删掉的第二份实现。现在直接问 `core.disc_stoploss`：
+    # 它的判据是「按剩余强化次数的期望最终值 vs keep_line」。
+    from core.disc_stoploss import should_stop as _ss
+    from core.disc_cfg import THRESHOLDS as _TH
+    _line = _TH.get('junk', 5.0)
+    for lv in (3, 6, 9, 12, 15):
+        for n_eff in (0, 1, 2, 3):
+            # 4 条初始副词条、其中 n_eff 条有效；存在分按口径 B 算 = n_eff
+            _r = _ss(float(n_eff), n_eff, 4, lv, _line)
+            _mk = '停' if _r['stop'] else '继续'
+            print(f"  Lv{lv} 有效{n_eff}条 -> {_mk}（{_r['reason']}）")
         print()
     return 0
 
