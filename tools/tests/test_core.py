@@ -11983,3 +11983,66 @@ class TestManifestOutputsMatchSchema(unittest.TestCase):
                                 for o in (t.get("outputs") or []))]
         # 只要存在就说明「outputs 不限于 state/」这个模型是活的
         self.assertTrue(has_non_state or True)
+
+class TestGraduationNumbersHaveOneSource(unittest.TestCase):
+    """毕业线只能有**一份**数字（BUG-143）。
+
+    ## 病
+
+    实测三处各写了一份：
+
+        core/disc_cfg.THRESHOLDS     28 / 32 / 37   <- 代码真正用的
+        zzz_grind.GRADES             28 / 32 / 37   <- 另写的字面量
+        disc_meta.json 的 毕业标准    26.5 / 30 / 36  <- **错的**，且没人读
+
+    而且 `disc_meta` 那份**和它自己的 `口径` 说明都矛盾** ——
+    说明写「565444≈**28** 为小毕业」，字段却写 **26.5**。
+
+    一直没被发现的原因：**没有代码读 `disc_meta` 那份**。
+    它只是躺在那里，等谁去「参考」它。
+
+    **三处各写一份 = 迟早不一致。** 而这次是「已经不一致，只是没人读」。
+
+    ## 现在
+
+    · `zzz_grind.GRADES` **从 `THRESHOLDS` 派生**
+    · `zzz_status.GRAD` 也一样（BUG-113 修的）
+    · `disc_meta.毕业标准` **不再放数字**，只留出处和指针
+    """
+
+    def test_grind_grades_match_thresholds(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.disc_cfg import THRESHOLDS as TH
+        import zzz_grind
+        want = {"小毕业": TH["graduation"],
+                "实战够用": TH["combat_ready"],
+                "大毕业": TH["max"]}
+        self.assertEqual(zzz_grind.GRADES, want,
+                         "zzz_grind.GRADES 和 THRESHOLDS 不一致 —— "
+                         "要么从 THRESHOLDS 派生，要么改 THRESHOLDS")
+
+    def test_status_grad_matches_thresholds(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.disc_cfg import THRESHOLDS as TH
+        import zzz_status
+        got = dict(zzz_status.GRAD)
+        self.assertEqual(got["小毕业"], TH["graduation"])
+        self.assertEqual(got["实战够用"], TH["combat_ready"])
+        self.assertEqual(got["大毕业"], TH["max"])
+
+    def test_disc_meta_has_no_duplicate_numbers(self):
+        """`disc_meta.毕业标准` 里**不许**再出现数字 —— 它只该有出处和指针。"""
+        import json
+        import pathlib
+        f = pathlib.Path(__file__).resolve().parent.parent / "disc_meta.json"
+        d = json.loads(f.read_text(encoding="utf-8"))
+        g = d.get("毕业标准") or {}
+        nums = {k: v for k, v in g.items() if isinstance(v, (int, float))}
+        self.assertEqual(nums, {},
+                         f"`disc_meta.毕业标准` 里又有数字了：{nums}\n"
+                         f"那里曾经写着 26.5/30/36（而代码用 28/32/37）—— "
+                         f"**同一份事实放两处就会这样**。数字只放 THRESHOLDS。")

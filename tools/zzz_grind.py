@@ -40,7 +40,22 @@ from core.journal import Journal
 from core.paths import one_dragon_python, one_dragon_env
 PY = one_dragon_python()
 ENV = one_dragon_env()
-GRADES = {"小毕业": 28.0, "实战够用": 32.0, "大毕业": 37.0}
+# **从 `THRESHOLDS` 派生，不另写一份**（BUG-143 的收尾）。
+#
+# 原来这里是一份**独立的字面量**：`{"小毕业": 28.0, "实战够用": 32.0, "大毕业": 37.0}`
+# —— 而 `core/disc_cfg.THRESHOLDS` 里也有同样三个数，`disc_meta.json` 里还有
+# **第三份**（26.5 / 30.0 / 36.0，**是错的**）。
+#
+# 三处各写一份 = 迟早不一致。实测已经不一致了：
+# `disc_meta` 那份和代码用的差了 1.5~2.0，而且没人发现
+# （**因为没有代码读 `disc_meta` 那份**）。
+#
+# 现在只有 `THRESHOLDS` 一处。`zzz_status.GRAD` 也是这么做的（BUG-113 修的）。
+from core.disc_cfg import THRESHOLDS as _TH
+
+GRADES = {"小毕业": _TH["graduation"],
+          "实战够用": _TH["combat_ready"],
+          "大毕业": _TH["max"]}
 
 
 

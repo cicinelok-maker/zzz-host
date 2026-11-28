@@ -8,7 +8,7 @@
 | 工具 | 行数 | 用途 |
 |---|---|---|
 | `zzz_daily.py` | 951 | 日常总控：音擎→等级→转化→技能→核心技→驱动盘→刷本→训练回收　`参数 --from-targets --max --force-unknown --convert --run --resume` |
-| `zzz_grind.py` | 360 | 多轮收敛：反复跑到目标或电量耗尽　`参数 --force-unknown --run --rounds --target --wait-charge --patience` |
+| `zzz_grind.py` | 375 | 多轮收敛：反复跑到目标或电量耗尽　`参数 --force-unknown --run --rounds --target --wait-charge --patience` |
 
 **怎么选**：
 - 想「一键养成一轮」→ `zzz_daily.py 佩洛伊斯 --run`
