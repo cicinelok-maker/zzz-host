@@ -9700,3 +9700,60 @@ class TestDismantleShowsWhatWillDie(unittest.TestCase):
                       / "zzz_disc_cycle.py").read_text(encoding="utf-8"))
         self.assertIn("max_dismantle_ratio", code, "比例闸没了")
         self.assertIn("n != expect", code, "数量闸没了")
+
+class TestElemTableMatchesGenerator(unittest.TestCase):
+    """`disc_meta["属性伤害词条"]` 必须和 `elem_terms()` 的产物一致（BUG-129）。
+
+    ## 病
+
+    `disc_meta.json` 里有一张 `属性伤害词条` 表（7 种属性 → 词条名），
+    但**全仓没有任何代码读它** —— `elem_terms()` 是**从 `ELEM_FAMILY` 生成**的：
+    `f"{元素}伤害加成"` 和 `f"{元素}属性伤害加成"` 两种写法都收。
+
+    **两份数据描述同一件事，却没有约束关系** —— 改了一处、另一处不动，
+    谁也不知道。这正是 BUG-129 说的「零消费者」。
+
+    ## 这里的做法
+
+    不删表（它是给人看的参考资料，也是「游戏里到底用哪种写法」的记录），
+    而是给它加一个**校验消费者**：表里写的那个词条，必须能被
+    `elem_terms()` 为该属性生成的集合**包含**。对不上就红。
+
+    （不要求相等：`elem_terms()` 故意两种写法都收 —— 游戏里两种并存。）
+    """
+
+    def test_table_terms_are_generated(self):
+        import json
+        import pathlib
+        import sys
+        root = pathlib.Path(__file__).resolve().parent.parent
+        sys.path.insert(0, str(root))
+        from core.disc_main import elem_terms
+        meta = json.loads((root / "disc_meta.json").read_text(encoding="utf-8"))
+        table = meta.get("属性伤害词条") or {}
+        self.assertTrue(table, "表没了？那这条测试该删")
+        bad = []
+        for elem, term in table.items():
+            if not isinstance(term, str) or not term:
+                continue
+            got = elem_terms(elem)
+            if term not in got:
+                bad.append(f"{elem}: 表里写 {term!r}，生成器给的是 {sorted(got)}")
+        self.assertEqual(bad, [],
+                         "属性伤害词条表和 elem_terms() 漂移了：\n  "
+                         + "\n  ".join(bad))
+
+    def test_core_modules_have_no_unused_elem_table(self):
+        """确认「没人读那张表」这个前提还成立 —— 如果以后有人接上了，这条会提醒。"""
+        import pathlib
+        import re
+        root = pathlib.Path(__file__).resolve().parent.parent
+        hits = 0
+        for f in sorted(root.rglob("*.py")):
+            if f.name.startswith("test") or "_legacy" in str(f):
+                continue
+            t = f.read_text(encoding="utf-8", errors="replace")
+            hits += len(re.findall(r'\["属性伤害词条"\]', t))
+        # 0 或者 >0 都行，但**必须知道现在是几** —— 有人接上了就要更新注释。
+        self.assertIn(hits, (0,),
+                      f"有 {hits} 处开始读那张表了 —— 把 BUG-129 的注释更新掉")

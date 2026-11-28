@@ -75,6 +75,13 @@
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
 | BUG-158 | MCP 的 `confirm` 不校验类型，`"false"` 被当 true | 已修：`zzz_mcp.py:305-312` 用 `_truthy()` 严格解析，注释点名 BUG-158 |
 | BUG-233 | MCP 收到非 object 的 JSON 崩掉整个服务；坏行静默丢弃 | **2026-11-28 修**：`handle()` 开头 `isinstance(msg, dict)` 不成立就回 **-32600**；`json.loads` 失败回 **-32700**。实测 `echo '[]'` 从「Traceback exit 1」变成规范错误响应、`echo 'not json'` 从「静默 exit 0」变成 Parse error，正常 `initialize` 不受影响 |
+| BUG-010 | 变体属性角色拿到正确主词条被判 bad | 已修：`expand_want` 走 `elem_terms()` 按属性族展开。实测 `烈霜 → ['冰伤害加成','冰属性伤害加成','烈霜伤害加成','烈霜属性伤害加成']`、`物理 → ['凛刃…','物理…']` |
+| BUG-011 | `生命值百分比`/`防御力百分比` 被白名单静默丢弃 | 已修：两者都在 `vocab.STATS` 里（实测 True） |
+| BUG-017 | 角色名不归一化，整份缺口分析返回空 | 已修：`resolve_agent` 实测 `「佩洛伊斯」→佩洛伊斯`、`佩洛依斯→佩洛伊斯`（错字纠正）、`蕾米埃爾→蕾米埃尔`（繁转简） |
+| BUG-018 | 电量哨兵 `-1` 被当成真实值 | **2026-11-28 修**（本会话早先）：`zzz_daily` 改用显式 `_skip_farm` 理由，`n < 0` 在 `n < FARM_COST` **之前**判 |
+| BUG-098 | `canonical_agent` 对带「·」的名字取尾段丢前缀 | 已修：实测 `星徽·比利` / `零号·安比` / `简·杜` 都**完整保留**，没被截成 `比利` |
+| BUG-129 | `disc_meta` 两张 10 项表零消费者 | **2026-11-28 核实**：`属性伤害词条` 被读 **0 次**、`技能芯片` 唯一「消费者」是 `game_cfg.py:101` 的**注释字符串** —— 两张都是死数据。`elem_terms()` 是**从 `ELEM_FAMILY` 生成**的，不读那张表 —— 所以它**会漂移**。加了 `TestElemTableMatchesGenerator` 做**校验消费者**：表里的值与生成器产物对不上就红 |
+| BUG-183 | AGENTS.md 的 `--json` 清单 6 个里 5 个错 | 已修（同 BUG-207）：AGENTS.md 与 `tools.json` 现在都是 6 个且与实测一致 |
 | BUG-111 | 14/17 个自检脚本在 GBK 控制台崩成 exit 1 | 已修：`tools/enc.py` 就是为它写的（`import enc` 即生效）。**2026-11-28 补齐最后 3 个**：`run_tests.py` / `audit_generic.py` / `gen_tools_doc.py` —— 其中 `run_tests` 有 6 行 `✔/✘` 却没修编码，**在默认控制台上连「✔ 全部通过」都会崩**，是八项自检里的假红。现在 **71/71 全覆盖**；实测 `PYTHONIOENCODING=gbk` 下 `run_tests` exit 0 |
 | BUG-144 | `zzz_cost` 把累计芯片表当增量求和，放大 6.14 倍 | 已修：`zzz_cost.py:132-138` 用 `SKILL_CHIP[cur]` 逐项取，不累加（注释写了「正好 6.1 倍」） |
 | BUG-145 | `zzz_cost` 三级数据源优先级全违约，60 级按 1 级算 | 已修：`read_levels()` 先读 `status_*.json` 的 `char_level`，再退 `agent_elements.json`，都读不到标 **-1（未知）** 而不是 1。实测 60 级角色 `认证章 0`（原来 74）、总电量 `3200`（原来 17510） |
