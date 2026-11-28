@@ -3644,20 +3644,32 @@ class TestNoNewGhostStates(unittest.TestCase):
     于是 `if not m.go_to("驱动盘拆解页")` **恒真**，
     拆解/弃置链路在干净安装上必然失败 —— 而作者本机因为有指纹文件「能跑」。
 
-    ## 现在还剩 9 个
+    ## 现在还剩 8 个
 
     2026-11-27 实测。**没有凭空补锚点** —— 补错了会点到别的页面，
     那正是这个项目一直在修的那类「静默做错事」。
 
     补的时候需要开游戏，在那些页面上抓一次 OCR，把**常驻**文字填进
     `anchors.py`，然后把名字从这里删掉。
+
+    ## 「驱动盘拆解页」已经这么补掉了（2026-11-29，BUG-252）
+
+    它原来是这个列表里**最严重的一个** —— `run_dismantle.py:66`
+    第一句就是 `m.go_to("驱动盘拆解页")`，于是**那个工具从来没跑起来过**。
+
+    真机取到的常驻文字：「驱动盘拆解0/300」「显示已装备」，
+    于是锚点是 `Anchor("驱动盘拆解页", (0,0,1920,200),
+    must=("驱动盘拆解","显示已装备"))`。
+
+    **实测**：`go_to` 从恒 False 变成 True；`run_dismantle.py 佩洛伊斯`
+    exit 0、61.8 秒、「会拆 40 张（已弃置）」。**这条链第一次通。**
     """
 
     #: 已知没有锚点的状态。**只许减少，不许增加。**
     KNOWN_GHOSTS = {
         "代理人培训", "智能弃置面板", "音擎回收", "音擎强化面板",
         "音擎推荐面板", "音擎筛选面板", "音擎详情",
-        "驱动盘拆解页", "驱动盘筛选面板",
+        "驱动盘筛选面板",
     }
 
     def _diff(self):
@@ -3687,7 +3699,12 @@ class TestNoNewGhostStates(unittest.TestCase):
                          f"这些已经有锚点了，从 KNOWN_GHOSTS 里删掉：{sorted(stale)}")
 
     def test_go_to_rejects_unknown_state(self):
-        """`go_to` 对没有锚点的目标要**立刻**失败并说清楚（RT-04）。"""
+        """`go_to` 对没有锚点的目标要**立刻**失败并说清楚（RT-04）。
+
+        反而状态用「音擎详情」—— 它仍然在 `KNOWN_GHOSTS` 里。
+        （原来用的是「驱动盘拆解页」，2026-11-29 补上锚点之后
+         它已经是可识别状态了，不能再当反例。）
+        """
         import io
         import contextlib
         import sys
@@ -3710,7 +3727,7 @@ class TestNoNewGhostStates(unittest.TestCase):
         m = Machine(_Ui(), verbose=False)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            r = m.go_to("驱动盘拆解页")
+            r = m.go_to("音擎详情")
         self.assertFalse(r)
         out = buf.getvalue()
         self.assertIn("不是一个可识别的状态", out,

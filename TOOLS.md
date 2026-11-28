@@ -27,7 +27,7 @@
 | `zzz_plan.py` | 475 | 4+2 最优分配决策，可 --apply 直接换装　`参数 --apply --eff-loss-limit --secondary --out` |
 | `zzz_status.py` | 433 | 全状态总览：位号/等级/主属性/有效词条/达标度　`参数 --force-unknown --json` |
 | `zzz_tune.py` | 434 | 定向调律：音轨设定 + 定向分区 + 调律　`参数 --times --slot --dry` |
-| `run_dismantle.py` | 162 | 批量拆解所有已弃置的驱动盘　`参数 --run` |
+| `run_dismantle.py` | 193 | 批量拆解所有已弃置的驱动盘　`参数 --run` |
 | `disc_gaps.py` | 143 | 调律套装自动推导 + 升级中途止损　`参数 --agent` |
 | `filter_terms.py` | 102 | 角色有效词条 → 筛选面板选项映射 |
 
@@ -83,8 +83,8 @@
 |---|---|---|
 | `__init__.py` | 116 | 包声明 |
 | `agent_cfg.py` | 450 | 角色配置的统一入口：具体角色数据 → 职业模板回退。 |
-| `agent_name.py` | 220 | 角色名归一化：书名号 / 简称 / 繁简 / OCR 错字。 |
-| `anchors.py` | 489 | 页面指纹识别（23 个页面） |
+| `agent_name.py` | 233 | 角色名归一化：书名号 / 简称 / 繁简 / OCR 错字。 |
+| `anchors.py` | 509 | 页面指纹识别（24 个页面） |
 | `atomic.py` | 305 | 原子写：先写临时文件再 `os.replace`，避免半截 JSON。 |
 | `characters.py` | 100 | 本地角色覆盖层。 |
 | `charge_plan.py` | 131 | 电量规划：今天能刷几次、先刷哪个、什么时候回满。 |
@@ -118,7 +118,7 @@
 | `portrait.py` | 161 | 灰色头像 → 改成「看徽章」：S/A = 已拥有，锁 = 未解锁。 |
 | `progress.py` | 86 | 进度记录 |
 | `recovery.py` | 157 | 异常恢复 |
-| `slots.py` | 87 | 驱动盘位几何（环形 6 位 + 空位兜底） |
+| `slots.py` | 99 | 驱动盘位几何（环形 6 位 + 空位兜底） |
 | `state.py` | 333 | 读取角色状态的唯一入口（读不到时给清晰提示）。 |
 | `table.py` | 84 | 按**显示宽度**对齐的中文表格小工具（BUG-155）。 |
 | `tune_plan.py` | 151 | 修 tune_plan：定向调律的母盘成本是 6，不是 1。 |

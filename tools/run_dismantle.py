@@ -52,6 +52,37 @@ def main() -> int:
                     help="真的拆解。不加只统计「会拆多少张」")
     args = ap.parse_args()
 
+    # **先校验角色名，再碰游戏**（和 BUG-209 同一条规矩）。
+    #
+    # 实测：不带角色名跑这个工具，它会 `ui.start()` 抢前台、滚 4 次列表、
+    # 折腾 **247 秒**，最后打印「没找到「」」然后 exit 3 ——
+    # 而原因只是「没给角色名」。
+    #
+    # `DEFAULT_AGENT` 故意是空（见 `core/game_cfg._default_agent` 的说明：
+    # 「让用户知道该传什么，而不是默默去操作别人的角色」）。
+    # 那个设计是对的 —— **错的是这里没早fail**。
+    _a = (args.agent or "").strip()
+    if not _a:
+        print("✘ 没指定角色。两种方式：")
+        print("   python tools/run_dismantle.py 佩洛伊斯")
+        print("   set ZZZ_DEFAULT_AGENT=佩洛伊斯   （之后就不用每次写）")
+        print()
+        print("  可用角色：python tools/zzz_who.py --menu")
+        return 2
+    try:
+        from core.agent_cfg import resolve_agent, is_known
+        _canon = resolve_agent(_a)
+        if _canon != _a:
+            print(f"（角色名「{_a}」→「{_canon}」）")
+        args.agent = _canon
+        if not is_known(args.agent):
+            print(f"✘「{args.agent}」不在角色库里（tools/disc_meta.json）")
+            print("   可用角色：python tools/zzz_who.py --menu")
+            return 3
+    except Exception as _e:
+        print(f"✘ {_e}")
+        return 3
+
     vs, inp = Vision(), Input()
     ui = Ui(vs, inp)
     ui.start()
