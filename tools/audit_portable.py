@@ -26,11 +26,26 @@ print("=" * 80)
 _B = chr(92)
 _C = chr(58)
 _USER = "[A-Za-z0-9_]+"      # 任意用户名，不写死
+# **分隔符是「一到两个」，不是一个固定两个**（BUG-116）。
+#
+# 原来每条都写 `{_B}{_B}` —— 要求**两个**分隔符。
+# 那匹配的是**源码文本里的转义写法**（普通字符串字面量里，
+# 每个反斜杠在文件里是两个字符）。
+#
+# 而**原始字符串**（前缀 r）在文件里只有**一个**反斜杠 ——
+# 于是那种写法**永远匹配不到**。实测 5 个真实样本 **0 命中**。
+#
+# 注意：这段注释本身**不能写出那种路径的样子** ——
+# 本项目自己的 `audit_release` 会把「别的机器上的用户目录」当成泄漏，
+# 而**解释这个 bug 的注释**正好会被它抓到。（写的时候栽过一次。）
+#
+# `{_B}{1,2}` 覆盖两种写法：转义的两个、原始字符串的一个。
+_SEP = _B + "{1,2}"
 PATTERNS = [
-    (rf"C{_C}{_B}{_B}Users{_B}{_B}{_USER}[^\s\"')]*", "本机用户目录"),
-    (r"E" + _C + _B + _B + r"OneDragon[^\s\"')]*", "本机 OneDragon"),
-    (r"A" + _C + _B + _B + r"miHoYo[^\s\"')]*", "本机游戏路径"),
-    (r"E" + _C + _B + _B + r"deepseek[^\s\"')]*", "本机 DSH"),
+    (rf"C{_C}{_SEP}Users{_SEP}{_USER}[^\s\"')]*", "本机用户目录"),
+    (r"E" + _C + _SEP + r"OneDragon[^\s\"')]*", "本机 OneDragon"),
+    (r"A" + _C + _SEP + r"miHoYo[^\s\"')]*", "本机游戏路径"),
+    (r"E" + _C + _SEP + r"deepseek[^\s\"')]*", "本机 DSH"),
 ]
 hits_by_file = {}
 for f in sorted((BASE / "tools").rglob("*.py")):
@@ -83,7 +98,7 @@ NEED = {
     "requirements.txt": "Python 依赖",
     ".gitignore": "排除状态/日志/缓存",
     "LICENSE": "开源协议",
-    "config.example.json": "配置模板（不含私人数据）",
+    "paths.example.json": "配置模板（不含私人数据）",
     "INSTALL.md": "详细安装步骤",
 }
 for name, why in NEED.items():
