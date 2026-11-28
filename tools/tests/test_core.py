@@ -10743,3 +10743,109 @@ class TestDestructiveToolsWarnInHelp(unittest.TestCase):
         # 环境变量那段也要在（两段是拼起来的，不是谁覆盖谁）
         self.assertIn("ZZZ_AGENT", out,
                       "destructive 把 ENV_EPILOG 挤掉了？两段应该都在")
+
+class TestJournalNamingAndTimezone(unittest.TestCase):
+    """`journal` 的截图名和时区（BUG-248）。
+
+    ## 两处真问题
+
+    **① 同一秒里的同名截图互相覆盖。**
+    原来文件名是 `%H%M%S_步骤名.png` —— 循环里连着截同一 `step` 的图时
+    （`for _ in range(3): log.log(..., shot=...)`）文件名一模一样，
+    **只剩最后一张**。而那正是「出问题时想回看前几次长什么样」的时候。
+
+    **② 记录里没有时区。**
+    只写 `HH:MM:SS.mmm` 的话，跨时区/跨机器对比日志时没法对齐。
+
+    ## 跨天那半本来就对
+
+    `day = datetime.now()` 是**在 `__init__` 里算一次**的 ——
+    整轮跑（哪怕跨过午夜）都落同一个目录，不会分裂。
+    """
+
+    def test_same_second_shots_do_not_collide(self):
+        import sys
+        import shutil
+        import pathlib
+        import numpy as np
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.journal import Journal
+        j = Journal("_test_same_second")
+        try:
+            img = np.zeros((4, 4, 3), dtype=np.uint8)
+            names = [j.shot("同样的步骤", img) for _ in range(3)]
+            self.assertEqual(len(set(names)), 3,
+                             f"三张截图名有重复，会互相覆盖：{names}")
+        finally:
+            shutil.rmtree(j.dir, ignore_errors=True)
+
+    def test_record_has_timezone(self):
+        import sys
+        import shutil
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.journal import Journal
+        j = Journal("_test_tz")
+        try:
+            rec = j.log("A", "b")
+            self.assertIn("tz", rec, "记录里没有时区 —— 跨机器对不齐")
+            self.assertRegex(rec["tz"], r"^[+-]\d{4}$",
+                             f"时区格式不对：{rec['tz']!r}（应形如 +0800）")
+        finally:
+            shutil.rmtree(j.dir, ignore_errors=True)
+
+
+class TestReleaseSensitivePatterns(unittest.TestCase):
+    """发布集里不该有的文件要**按模式**判，不只按名字（BUG-050）。
+
+    ## 病
+
+    `MUST_NOT` 只有 9 个**精确名字**。于是随便多一个 `foo_conf.json` /
+    `config.local.json` / 新的 `state/` 文件就能**带着凭据发出去** ——
+    而这一节打印的「✔ 9 个都被排除了」会让人以为检查过了。
+
+    ## 现在
+
+    补了 13 条**模式规则**（`*.local.json` / `*_conf.json` / `.env*` /
+    `state/*` / `od_test/*` / `*.lock` / `tools/feishu*.py` / `*.pem` …）。
+
+    **注意 `config.json` 不在里面** —— 它是该发布的（成本/权重配置）。
+    我第一版写了个 `*conf*.json`，`audit_release` 立刻红了……
+    那次红是**对的**：模式写宽了会把该发的东西拦下来。
+    """
+
+    def test_patterns_exist_and_config_json_passes(self):
+        import ast as _ast
+        import fnmatch
+        import pathlib
+        # **不能用 `import audit_release`** —— 它是脚本不是模块，
+        # 导入就会从头跑一遍（还会 sys.exit）。用 AST 读常量。
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "audit_release.py").read_text(encoding="utf-8")
+        tree = _ast.parse(src)
+        pats = None
+        for node in tree.body:
+            if not isinstance(node, _ast.Assign):
+                continue
+            tgt = node.targets[0]
+            if getattr(tgt, "id", "") == "MUST_NOT_PATTERNS":
+                pats = _ast.literal_eval(node.value)
+                break
+        self.assertTrue(pats, "MUST_NOT_PATTERNS 不见了 —— 又退回只按名字判")
+        self.assertGreaterEqual(len(pats), 10)
+
+        def leaks(rel):
+            for pat, _why in pats:
+                if fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(
+                        rel.rsplit("/", 1)[-1], pat):
+                    return True
+            return False
+
+        # 该拦下的
+        for bad in ("config.local.json", "feishu_conf.json", "state/x.json",
+                    "od_test/y.log", ".env", "tools/feishu.py", "k.pem"):
+            self.assertTrue(leaks(bad), f"{bad} 应该被拦下")
+        # **不该拦的**
+        for ok in ("config.json", "tools/disc_meta.json", "README.md",
+                   "tools/zzz_daily.py"):
+            self.assertFalse(leaks(ok), f"{ok} 是该发布的，被误拦了")

@@ -26,6 +26,7 @@ class Journal:
         self.path = self.dir / f"{safe}.jsonl"
         self.t0 = time.time()
         self.records: list[dict] = []
+        self._shot_n = 0        # 截图序号（同一秒里防覆盖，BUG-248）
 
     # ---------- 记录 ----------
     def log(self, step: str, action: str, *, ok: bool = True,
@@ -51,7 +52,11 @@ class Journal:
             ms = 0.0 if _prev is None else (_now - _prev) * 1000.0
         self._last_t = _now
         rec = {
+            # **带上时区**（BUG-248）：只写时分秒的话，
+            # 跨时区/跨机器对比日志时没法对齐；夏令时切换那天歧义更大。
+            # 用 `astimezone()` 拿本机当前 offset，`%z` 形如 `+0800`。
             "ts": datetime.now().strftime("%H:%M:%S.%f")[:-3],
+            "tz": datetime.now().astimezone().strftime("%z"),
             "t": round(time.time() - self.t0, 2),
             "task": self.task,
             "step": step,
@@ -74,8 +79,15 @@ class Journal:
         try:
             from PIL import Image
             safe = re.sub(r"[^\w-]+", "_", step)
+            # **同一秒里的同名截图不能互相覆盖**（BUG-248）。
+            #
+            # 原来只有 `%H%M%S` —— 循环里连着截同一 `step` 的图时
+            # （`for _ in range(3): log.log(..., shot=vs.grab())`）
+            # 文件名一模一样，**只剩最后一张**。
+            # 而这正是「出问题时想回看前几次长什么样」的时候。
+            self._shot_n += 1
             stamp = datetime.now().strftime("%H%M%S")
-            name = f"{stamp}_{safe}.png"
+            name = f"{stamp}_{self._shot_n:03d}_{safe}.png"
             Image.fromarray(img[:, :, ::-1]).save(self.dir / name)
             return name
         except Exception:

@@ -230,13 +230,51 @@ print("=" * 74)
 MUST_NOT = ["paths.json", "feishu_conf.json", "roster.json", "status.py",
             "zzz_host.py", "graduate.py", "od_bridge.py",
             "tools/feishu.py", "tools/capture_fp_we.py"]
+
+# **精确名字是黑名单，抓不到「新出现的」**（BUG-050）。
+#
+# 原来只比对这 9 个名字。于是随便多一个 `foo_conf.json` /
+# `config.local.json` / 新的 `state/` 文件就能**带着凭据发出去** ——
+# 而这一节打印的「✔ 9 个都被排除了」会让人以为检查过了。
+#
+# 补一层**模式规则**：按「这类文件一律不该发」判，不按具体名字。
+import fnmatch as _fn
+MUST_NOT_PATTERNS = [
+    ("*.local.json", "本地覆盖层里可能有账号信息"),
+    ("*_conf.json", "配置里可能有 token / webhook"),
+    # **不要写 `*conf*.json`** —— 它会把 `config.json` 抓进来，
+    # 而那是**该发布的**（成本/权重配置，文件里自己写着「账号信息放别处」）。
+    # 我第一版就是这么写的，`audit_release` 立刻红了。
+    ("*config.local.json", "本地覆盖层：账号信息 / 个人路径"),
+    (".env", "环境变量文件"),
+    (".env.*", "环境变量文件"),
+    ("*.env", "环境变量文件"),
+    ("state/*", "运行状态：角色名 / 电量缓存 / 进度"),
+    ("od_test/*", "开发期临时产物"),
+    ("*.lock", "运行期锁文件"),
+    ("tools/feishu*.py", "飞书推送：**通讯工具，不是项目功能**"),
+    ("tools/capture_*.py", "截图采集脚本，带本机路径"),
+    ("*.pem", "私钥"),
+    ("*.key", "私钥"),
+]
 leak = [m for m in MUST_NOT if m in rel_set]
-if leak:
+_pl = []
+for _rel in rel_set:
+    for _pat, _why in MUST_NOT_PATTERNS:
+        if _fn.fnmatch(_rel, _pat) or _fn.fnmatch(
+                _rel.rsplit("/", 1)[-1], _pat):
+            _pl.append((_rel, _why))
+            break
+if leak or _pl:
     for m in leak:
         add("敏感文件泄漏", m, "不该在发布集")
-        print(f"  ⚠ {m}")
+        print(f"  ⚠ {m}（精确名单）")
+    for m, why in _pl:
+        add("敏感文件泄漏", m, why)
+        print(f"  ⚠ {m} —— {why}")
 else:
-    print(f"  ✔ {len(MUST_NOT)} 个都被排除了")
+    print(f"  ✔ {len(MUST_NOT)} 个精确名字 + "
+          f"{len(MUST_NOT_PATTERNS)} 条模式规则都被排除了")
 
 # ============================================================ 汇总
 print()
