@@ -75,6 +75,9 @@
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
 | BUG-158 | MCP 的 `confirm` 不校验类型，`"false"` 被当 true | 已修：`zzz_mcp.py:305-312` 用 `_truthy()` 严格解析，注释点名 BUG-158 |
 | BUG-233 | MCP 收到非 object 的 JSON 崩掉整个服务；坏行静默丢弃 | **2026-11-28 修**：`handle()` 开头 `isinstance(msg, dict)` 不成立就回 **-32600**；`json.loads` 失败回 **-32700**。实测 `echo '[]'` 从「Traceback exit 1」变成规范错误响应、`echo 'not json'` 从「静默 exit 0」变成 Parse error，正常 `initialize` 不受影响 |
+| BUG-030 | Unity 窗口跳过标题校验，能点到别的程序上（**审计称 P0 级风险，13 条之首**） | **已修**：`live.py:41-67` 加了 `_proc_name()` 取窗口所属进程的 exe 名（`GAME_EXE = "zenlesszonezero.exe"`），L91-103 注释点名 BUG-030 —— **标题或进程名必须证明它是绝区零**，`is_unity` 只是加分项不再是通行证；黑名单永远优先；排序键含 `proc_hit` |
+| BUG-043 | 5 个脚本恒 exit 0（**审计称 P0 级，阻断其余全部验证**） | **已修**：5 个脚本全有非 0 退出路径 —— `audit_patterns` 3×`return 1`、`smoke_test` `SystemExit(2)`+`SystemExit(1)`、`audit_self` 2×`SystemExit(1)`、`audit_lessons` `SystemExit(1)`、`audit_stale_frame` `return 1` |
+| BUG-090 | `zzz_daily` 计划模式也会读游戏电量 | **已修**：新增 `_cached_battery()`（`zzz_daily.py:191-210`），注释写「RT 实测：计划模式一次 `charge_now()` 要 48~85 秒，把『10 秒出计划』拖成 76.5 秒」。实测计划模式 **0.4 秒**，打印「`[计划] 不读游戏（电量未知，加 --run 才读）`」，导航/OCR **0 行** |
 | BUG-055 | `zzz_skill --max` 全文件无引用 | 已修：`zzz_skill.py:247-253` 有「`--max` 现在真的生效了（BUG-055）」的说明 + 按 `--max` 循环（升一级 → 回格子 → 重开面板看够不够），不再是只点一次「确定」 |
 | BUG-056 | `zzz_who --ready/--graduated` 被 `args.agent` 短路 | 已修：`zzz_who.py:585-590` 现在**明说**「指定了角色，`--ready` 这个过滤不生效」并给出两条正确命令，不再静默按详情走 |
 | BUG-057 | `--train-n` 只影响文案，不控制块数 | 已修：`zzz_disc_daily.py:609-611` 把 `args.train_n` 真的传成 `--limit` |
