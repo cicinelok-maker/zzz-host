@@ -75,6 +75,12 @@
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
 | BUG-158 | MCP 的 `confirm` 不校验类型，`"false"` 被当 true | 已修：`zzz_mcp.py:305-312` 用 `_truthy()` 严格解析，注释点名 BUG-158 |
 | BUG-233 | MCP 收到非 object 的 JSON 崩掉整个服务；坏行静默丢弃 | **2026-11-28 修**：`handle()` 开头 `isinstance(msg, dict)` 不成立就回 **-32600**；`json.loads` 失败回 **-32700**。实测 `echo '[]'` 从「Traceback exit 1」变成规范错误响应、`echo 'not json'` 从「静默 exit 0」变成 Parse error，正常 `initialize` 不受影响 |
+| BUG-054 | `click_slot` 的 FIXED 兜底永不执行，且与 slots.py 坐标已漂移 | **已修**：`zzz_disc_cycle.py` 里 **`FIXED` 已不存在**（兜底删掉了，不再留一条永不执行的分支） |
+| BUG-061 | `read_sub_colors` 的 `region` 形参是死的 | **已修/已迁**：`zzz_disc_v2.py` 里已没有 `read_sub_colors` |
+| BUG-071 | `START_HERE.md` 全错但在发布集里 | **已修**：复查 `START_HERE.md`（103 行）的**幽灵工具引用 = 0** —— 提到的 `zzz_*.py` / `od_*.py` 全都在 |
+| BUG-074 | 电量只有 1 位数时读不到 | **已修**：电量不再用正则解析文本 —— 走 `core.charge_plan.read_battery_via_cli()`，解析 `zzz_resource check --json` 的 `{"ok": ...}` 行（注释写「不要再各自正则解析文本输出 —— 改一下 print 格式就全挂」） |
+| BUG-091 | `zzz_daily --run` 不判今日是否已刷 | **已修**：`_farm_count_today()`（`zzz_daily.py:163-179`）走 `core.farm_log.count_today_safe()`，**读不了返 -1（不知道）而不是 0**（RT-08）—— 注释写「『文件读不了』和『今天还没刷』在调用方看来一样，于是额度闸门静默失效，同一天重复刷本（多花 60~200 电）」 |
+| BUG-092 | `zzz_grind` 用全局子串判「材料不足」，误判就真刷本 | **已修**：`zzz_grind.py:154-165` —— 要求「类别名」和「不足/不够」出现在**同一行**里；兜底只在「单独一行说『材料不足』而没说是什么材料」时才猜。注释举了错例（`"高维数据" in out` 与 `"不足" in out` 同时为真 → 误判成高维数据不足 → 去刷空域戒戍者） |
 | BUG-063 | FLOWS 里用 B 键关面板，与实测矛盾 | **已修**：`core/flows.py` 里 **没有** `key("b")`（实测「B 会打开别的面板」，代码已不再用它关面板） |
 | BUG-065 | `progress.py` 的 `autosave=False` 等于「静默丢弃所有进度」 | **已修**：`Progress.__init__(self, task, autosave: bool = True)` —— 默认是 **True**（原来是 False） |
 | BUG-085 | `read_status` 丢弃退出码，空字典被当成「一切正常」 | **已修**：`zzz_disc_daily.read_status` 的 docstring 直接写着「**返回值可能是『读失败』，不能当成『一切正常』**（BUG-085）」，并列出原来的错法（`ok` 被丢掉） |
