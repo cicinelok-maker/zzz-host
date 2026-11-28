@@ -8362,3 +8362,53 @@ class TestDailyFarmAndJudge(unittest.TestCase):
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import zzz_daily as D
         self.assertEqual(D.judge("驱动盘", "（什么也没打）")[0], 0)
+
+class TestNoFakeBatterySentinel(unittest.TestCase):
+    """**不能拿 `n = -1` 当「跳过刷本」的标记**（真机实测，2026-11-28）。
+
+    ## 真机上打出的一对
+
+        --- 刷本 --- 电量 260
+          今天已经刷过 1 次了 —— 跳过（要再刷加 --again）
+          电量 -1 < 60，跳过刷本            <- 电量明明是 260
+
+    原因是代码这样写：
+
+        if 今天已刷:  n = -1
+        if n >= FARM_COST: 刷
+        else: print(f"电量 {n} < {FARM_COST}，跳过刷本")
+
+    **跳过原因是「今天已刷」，报的却是「电量不足」**；
+    而且 `-1` 正是 BUG-018 说的「读不到电量」的哨兵值被当真值用。
+    用户看到「电量 -1」只会以为电池读坏了。
+
+    ## 现在
+
+    用显式的 `_skip_farm` 字符串记原因，三种情况分别报：
+
+    · 今天已刷过 N 次（要再刷加 --again）
+    · 读不到电量（n=-1）—— 先跑 zzz_status / zzz_resource
+    · 电量 N < 60
+    """
+
+    def _code(self):
+        import pathlib
+        return _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_daily.py").read_text(encoding="utf-8"))
+
+    def test_no_fake_sentinel(self):
+        code = self._code()
+        self.assertNotIn("n = -1\n", code,
+                         "还在用 n = -1 当「跳过」标记 —— 会打出「电量 -1」")
+        self.assertIn("_skip_farm", code, "没有显式的跳过原因")
+
+    def test_sentinel_not_compared_to_cost(self):
+        """`n < 0`（读不到）要在和 FARM_COST 比之前就分出来。"""
+        code = self._code()
+        self.assertIn("n < 0", code,
+                      "没有把「读不到电量」单独判 —— 会和真实电量混在一起")
+        i = code.find("n < 0")
+        j = code.find("n < FARM_COST")
+        self.assertGreater(i, -1)
+        self.assertGreater(j, -1)
+        self.assertLess(i, j, "`n < 0` 的判断要在 `n < FARM_COST` 之前")

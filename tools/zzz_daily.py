@@ -620,11 +620,38 @@ def main() -> int:
         # 每天的额度应该只花一次。
         #
         # 加 `--again` 可以强制再刷（电量回满了想继续刷就用它）。
+        #
+        # **不能拿 `n = -1` 当「跳过」标记**（真机实测，2026-11-28）。
+        #
+        # 原来：
+        #
+        #     if 今天已刷:  n = -1
+        #     if n >= FARM_COST: 刷
+        #     else: print(f"电量 {n} < {FARM_COST}，跳过刷本")
+        #
+        # 于是真机上打出这一对：
+        #
+        #     --- 刷本 --- 电量 260
+        #       今天已经刷过 1 次了 —— 跳过（要再刷加 --again）
+        #       电量 -1 < 60，跳过刷本        <- 电量明明是 260
+        #
+        # **原因是「今天已刷」，报的却是「电量不足」** —— 而且 `-1`
+        # 正是 BUG-018 说的那个「读不到电量」的哨兵值被当真值用。
+        # 用户看到「电量 -1」只会以为电池读坏了。
+        #
+        # 现在用**显式的跳过原因**，不再伪造电量。
         _already = _farm_count_today()
+        _skip_farm = ""
         if args.run and _already and not getattr(args, "again", False):
-            print(f"  今天已经刷过 {_already} 次了 —— 跳过（要再刷加 --again）")
-            n = -1
-        if args.run and n >= FARM_COST:
+            _skip_farm = f"今天已经刷过 {_already} 次（要再刷加 --again）"
+            print(f"  {_skip_farm} —— 跳过")
+        elif args.run and n < 0:
+            # n < 0 是「读不到电量」的哨兵，**不能**拿去和成本比
+            _skip_farm = f"读不到电量（n={n}）"
+            print(f"  ⚠ {_skip_farm} —— 跳过刷本，先跑 zzz_status 或 zzz_resource")
+        elif args.run and n < FARM_COST:
+            _skip_farm = f"电量 {n} < {FARM_COST}"
+        if args.run and not _skip_farm:
             # 2026-11-24 合并：od_farm.py 的独有参数已并进 od_material_farm.py，
             # 两个总控统一走同一个刷本入口，避免行为不一致。
             # 用缺口计划选副本（不是写死拂晓行纪）
@@ -665,7 +692,9 @@ def main() -> int:
         elif not args.run:
             print("  [计划] 电量够就刷本 → 标记弃置 → 拆解")
         else:
-            print(f"  电量 {n} < {FARM_COST}，跳过刷本")
+            # 走到这里一定是因为上面设了 `_skip_farm` —— 把它原样报出来，
+            # 不要再用「电量不足」这个固定说法（那会撒谎）。
+            print(f"  {_skip_farm or '跳过刷本'}")
 
 
     for label, key, cmd, timeout in steps:
