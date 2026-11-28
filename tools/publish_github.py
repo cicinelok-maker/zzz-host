@@ -192,6 +192,26 @@ def main() -> int:
                     help="仓库描述")
     args = ap.parse_args()
 
+    # **`--dry-run` 要在「要 token」和「发请求」之前**（BUG-228）。
+    #
+    # 原来顺序是：检查 token -> 调 `GET /user` 验证 -> 才看 `--dry-run`。
+    # 于是「只预览，不真传」这个开关**仍然需要 token，并且真的发了一次请求**。
+    # 想看看会传哪些文件的人，必须先申请一个有 `repo` 权限的 token ——
+    # 而那正是最不该为了「看看」就去做的事。
+    if args.dry_run:
+        print("── 预览（--dry-run）：不读 token、不发任何请求 ──")
+        root_ = pathlib.Path(__file__).resolve().parent.parent
+        files_ = collect(root_)
+        print(f"项目根：{root_}")
+        print(f"要发布 {len(files_)} 个文件")
+        for f in files_[:30]:
+            print(f"   {f}")
+        if len(files_) > 30:
+            print(f"   …还有 {len(files_) - 30} 个")
+        total_ = sum((root_ / f).stat().st_size for f in files_)
+        print(f"\n   合计 {total_ // 1024} KB")
+        return 0
+
     token = args.token or os.environ.get("GITHUB_TOKEN", "").strip()
     if not token:
         print("✘ 没有 token。两种方式：")
@@ -216,16 +236,6 @@ def main() -> int:
     owner = me["login"]
     print(f"✔ 认证为 {owner}")
 
-    if args.dry_run:
-        print()
-        print("── 预览（--dry-run，不真传）──")
-        for f in files[:30]:
-            print(f"   {f}")
-        if len(files) > 30:
-            print(f"   …还有 {len(files) - 30} 个")
-        total = sum((root / f).stat().st_size for f in files)
-        print(f"\n   合计 {total // 1024} KB")
-        return 0
 
     # ---- 2 建仓库
     code, repo = api("/user/repos", token, "POST", {

@@ -11485,3 +11485,90 @@ class TestPiiFilesAreNotTracked(unittest.TestCase):
         missing = [f for f in PII_FILES if f not in text]
         self.assertEqual(missing, [],
                          f"这些文件不在 .gitignore 里：{missing}")
+
+class TestDryRunNeedsNoToken(unittest.TestCase):
+    """`--dry-run` **不许**要 token，也**不许**发请求（BUG-228）。
+
+    ## 病
+
+    原来的顺序是：
+
+        token = ...           # 没有就 return 2
+        code, me = api("/user", token)   # **真发了一次请求**
+        if args.dry_run: ...  # 才轮到预览
+
+    于是「只预览，不真传」这个开关**仍然需要 token，并且真的发了一次请求**。
+    想看看会传哪些文件的人，必须先申请一个有 `repo` 权限的 token ——
+    **而那正是最不该为了「看看」就去做的事。**
+
+    ## 现在
+
+    `--dry-run` 在 token 检查**之前**，不碰网络，只列文件。
+    """
+
+    def test_dry_run_before_token(self):
+        import ast as _ast
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "publish_github.py").read_text(encoding="utf-8")
+        # `if args.dry_run` 必须出现在「取 token」之前
+        i_dry = src.find("if args.dry_run:")
+        i_tok = src.find('os.environ.get("GITHUB_TOKEN"')
+        self.assertGreater(i_dry, 0, "找不到 --dry-run 分支")
+        self.assertGreater(i_tok, 0, "找不到取 token 的那行")
+        self.assertLess(i_dry, i_tok,
+                        "--dry-run 在取 token 之后了 —— 预览也要 token")
+
+    def test_dry_run_makes_no_request(self):
+        """真跑一次 `--dry-run`：不许有 `认证为` / `token 无效` 这类输出。"""
+        import os
+        import subprocess
+        import sys
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        env = {**os.environ}
+        env.pop("GITHUB_TOKEN", None)
+        r = subprocess.run(
+            [sys.executable, "-u", "tools/publish_github.py",
+             "--repo", "_t", "--dry-run"],
+            cwd=str(root), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=180, env=env)
+        out = (r.stdout or "") + (r.stderr or "")
+        self.assertEqual(r.returncode, 0, f"--dry-run 失败：{out[:300]}")
+        for bad in ("认证为", "token 无效", "没有 token"):
+            self.assertNotIn(bad, out,
+                             f"--dry-run 居然去碰 token 了（出现「{bad}」）")
+
+
+class TestStatusUsesCfgOf(unittest.TestCase):
+    """`zzz_status` 取配置要走 `cfg_of`，不许直接下标（BUG-254）。
+
+    ## 病
+
+        good = set(cfg["有效副词条"])
+
+    `disc_meta.json` 里那个字段**一改名就 KeyError**，用户看到 30 行 traceback。
+
+    `cfg_of` 会归一化名字 + **职业模板打底** + 叠加本地覆盖层，
+    返回的 dict 一定有那 5 个键。
+    """
+
+    def test_no_direct_subscript(self):
+        import ast as _ast
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "zzz_status.py").read_text(encoding="utf-8")
+        tree = _ast.parse(src)
+        bad = []
+        for node in _ast.walk(tree):
+            if not isinstance(node, _ast.Subscript):
+                continue
+            v = node.value
+            if getattr(v, "id", "") != "cfg":
+                continue
+            sl = node.slice
+            if isinstance(sl, _ast.Constant) and isinstance(sl.value, str):
+                bad.append((node.lineno, sl.value))
+        self.assertEqual(bad, [],
+                         f"这些地方直接下标取 cfg 的字段（改名就 KeyError）："
+                         f"{bad} —— 用 `cfg.get(...)` 或 `cfg_of`")

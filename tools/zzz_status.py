@@ -99,12 +99,21 @@ def main() -> int:
         return 3
 
 
-    meta_all = json.loads((HERE / "disc_meta.json").read_text(encoding="utf-8"))
-    cfg = (meta_all.get("角色") or {}).get(args.agent)
-    if not cfg:
+    # **走统一入口 `cfg_of`，不要自己下标**（BUG-254）。
+    #
+    # 原来 `cfg["有效副词条"]` 是直接下标 —— `disc_meta.json` 里那个字段
+    # **一改名就 KeyError**，而用户看到的是 30 行 traceback。
+    #
+    # `cfg_of` 会：① 归一化角色名（去书名号 / 繁转简 / 查别名）；
+    # ② **职业模板打底**（字段缺了从模板补，不会退化成空）；
+    # ③ 叠加 `state/characters.local.json` 的本地覆盖。
+    # 返回的 dict **一定有** 定位/有效副词条/次选副词条/主词条/四件套。
+    from core.agent_cfg import cfg_of as _cfg_of, is_known as _is_known
+    if not _is_known(args.agent):
         print(f"{args.agent} 不在 disc_meta.json")
         return 2
-    good = set(cfg["有效副词条"])
+    cfg = _cfg_of(args.agent)
+    good = set(cfg.get("有效副词条") or [])
     half = set(cfg.get("次选副词条") or [])
 
     vs, inp = Vision(), Input()
