@@ -59,6 +59,8 @@
 | BUG-247 | `od_material_farm` 清空用户计划 | RT-07：`--plan-only` 不写配置 |
 | BUG-255 | `zzz_status` 把 `disc_color.report` 连调两次 | E14（同 BUG-077） |
 | BUG-146 | `zzz_skill_target` 读「岗位」（7/64 才有） | 已修：`zzz_skill_target.py:89` 改成「先看岗位，没有就用定位」——**64/64 都有定位** |
+| BUG-044 | 4 个字的 key 差异吞掉 35 处问题 | **2026-11-28 修**：key 收成常量（`R02_KEY` / `R07_KEY` …），`add()` 和 `RULE_ORDER` 共用；`add()` 记录「哪些 key 真被写过」，`RULE_ORDER` 里没实现的那条报 **✘ 规则未实现**而不是打勾。修后 `R02` 报 1 处、`R07` 报 66 处（审计时 34，代码长了）；顺带查出 **R03 / R11 根本没实现**（原来一直显示 ✔ 0 处） |
+| BUG-047 | `audit_ship` 清了 PYTHONPATH，`smoke_test` 又塞回去 | **2026-11-28 修（后半）**：`one_dragon_env()` 那半边本来就是好的（`one_dragon_home()` 走 `_first_dir`，会验目录存在）。真正的缺口是 `smoke_test` **没有 `PY` 守卫** —— 别人机器上 `PY=""` 会让 `subprocess.run([""])` 抛 `WinError 87`，报错完全不提「你没装 OneDragon」。其它 4 个起子进程的工具都有这个守卫。补上了，exit 2 + 明确指引 |
 | BUG-048 | `audit_self` 在干净副本里一行没跑却打勾 | **2026-11-28 修**：不再是「`MAINTENANCE.md` 不在就 `SystemExit(0)`」。那个提前退出**连规矩 1/2 也一起跳过**（比审计说的更严重）。现在 `MAINTENANCE.md` 可缺，检查照跑 |
 | BUG-049 | 登记表从 `MAINTENANCE.md` 挖，认 15 个幽灵文件 | **2026-11-28 修**：登记表改用 **`tools.json`**（`gen_manifest.py` 从实际文件生成，且在发布集里）。方向也对回来了 —— 原来「文档里提过的名字」当基准，现在是「实际有的工具，有没有登记」。顺带把口径对齐：只比顶层 `tools/*.py`（`tools.json` 不收录 `core/` 库模块） |
 | BUG-023 | 「代理人列表→装备页」点的是列表页没有的按钮 | **需人看** —— 实测删掉这条边之后 `代理人列表→装备页` **规划不出来**（它是唯一的路）。要修得补「点头像进详情→再点底部装备」两跳，需要真机量坐标 |

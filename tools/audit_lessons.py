@@ -58,8 +58,35 @@ for f in FILES + CORE:
 issues = defaultdict(list)
 
 
+#: **哪些 key 真的有代码往里写**（BUG-044）。
+#:
+#: 光看 `issues.get(rule) or []` 分不出两件事：
+#:   · 规则跑了，0 处问题        -> ✔ 该打勾
+#:   · 规则**根本没实现**        -> 也打勾，但那是在骗人
+#:
+#: 审计实测就是这么被吞掉 35 处的：写 key 用 `"R02 OR兜底吃0"` /
+#: `"R07 完全吞错"`，而 `RULE_ORDER` 查的是 `"R02 OR兜底"` / `"R07 吞错误"` ——
+#: **差 4 个字**，`issues.get()` 永远返回 None，于是打 ✔。
+_IMPLEMENTED: set[str] = set()
+
+
 def add(rule, where, what):
     issues[rule].append((where, what))
+    _IMPLEMENTED.add(rule)
+
+R01_KEY = "R01 死import"
+R02_KEY = "R02 OR兜底"
+R03_KEY = "R03 常量冲突"
+R04_KEY = "R04 死函数"
+R05_KEY = "R05 硬编码角色"
+R06_KEY = "R06 静默默认"
+R07_KEY = "R07 吞错误"
+R09_KEY = "R09 引用不存在"
+R11_KEY = "R11 重复行"
+R16_KEY = "R16 缺BOM"
+R18_KEY = "R18 孤立文件"
+R19_KEY = "R19 常量散落"
+R20_KEY = "R20 未验证"
 
 
 # ---------------- R01 死 import
@@ -77,7 +104,7 @@ for name, (f, text) in ALL.items():
                 if sym == "*":
                     continue
                 if len(re.findall(rf"\b{re.escape(sym)}\b", text)) <= 1:
-                    add("R01 死import", name, f"{sym}（from {node.module}）")
+                    add(R01_KEY, name, f"{sym}（from {node.module}）")
 
 # ---------------- R02 OR 兜底吃默认值
 for name, (f, text) in ALL.items():
@@ -92,7 +119,7 @@ for name, (f, text) in ALL.items():
         #   (x.stdout or "") + ...     ← None→"" 是对的，不报
         m = re.search(r"=\s*([\w\.\(\)]+)\s+or\s+([1-9][0-9]*|[1-9][0-9]*\.[0-9]+)", s)
         if m and "stdout" not in s and "stderr" not in s and "get(" not in s:
-            add("R02 OR兜底吃0", name, f"L{i} {s[:56]}")
+            add(R02_KEY, name, f"L{i} {s[:56]}")
 
 # R03 同一常量多处定义 —— 删掉：每个文件定义自己的 BASE 是正常的，全误报
 
@@ -114,7 +141,7 @@ for name, (f, text) in ALL.items():
         uses = sum(len(re.findall(rf"\b{fn.name}\b", t))
                    for _, (_, t) in ALL.items())
         if uses <= 1:
-            add("R04 死函数", name, f"{kind}{fn.name}")
+            add(R04_KEY, name, f"{kind}{fn.name}")
 
     for node in tree.body:
         if isinstance(node, ast.FunctionDef):
@@ -154,7 +181,7 @@ for name, (f, text) in ALL.items():
             # 排除：一次性脚本（不进发布）
             if name in ("capture_fp_we", "run_dismantle", "selfcheck"):
                 continue
-            add("R05 硬编码角色", name, f"L{i} [{c}] {s[:48]}")
+            add(R05_KEY, name, f"L{i} [{c}] {s[:48]}")
 
 # ---------------- R06 静默走默认
 for name, (f, text) in ALL.items():
@@ -163,7 +190,7 @@ for name, (f, text) in ALL.items():
         # 只报「默认值是非空角色名」的（or "" / or "" .strip() 是对的）
         if (re.search(r"\.get\([^)]+\)\s+or\s+[\"'][^\"']+[\"']", s)
                 and "agent" in s.lower()):
-            add("R06 静默默认", name, f"L{i} {s[:56]}")
+            add(R06_KEY, name, f"L{i} {s[:56]}")
 
 # ---------------- R07 裸 except
 for name, (f, text) in ALL.items():
@@ -174,7 +201,7 @@ for name, (f, text) in ALL.items():
             nxt = lines[i].strip() if i < len(lines) else ""
             # 只报完全吞掉的（pass / continue）
             if nxt in ("pass", "continue"):
-                add("R07 完全吞错", name, f"L{i} → {nxt}")
+                add(R07_KEY, name, f"L{i} → {nxt}")
 
 # ---------------- R09 引用了不存在的文件
 for name, (f, text) in ALL.items():
@@ -184,7 +211,7 @@ for name, (f, text) in ALL.items():
             continue
         cand = [BASE / rel, T / rel, T / "core" / rel]
         if not any(p.exists() for p in cand):
-            add("R09 引用不存在", name, rel)
+            add(R09_KEY, name, rel)
 
 # ---------------- R11 残留重复行（str.replace 误伤痕迹）
 for name, (f, text) in ALL.items():
@@ -192,13 +219,13 @@ for name, (f, text) in ALL.items():
     for i in range(len(lines) - 1):
         a, b = lines[i].strip(), lines[i + 1].strip()
         if a and a == b and len(a) > 20 and not a.startswith("#"):
-            add("R11 重复行", name, f"L{i+1} {a[:52]}")
+            add(R11_KEY, name, f"L{i+1} {a[:52]}")
 
 # ---------------- R16 PowerShell 脚本没 BOM
 for p in BASE.glob("*.ps1"):
     raw = p.read_bytes()
     if not raw.startswith(b"\xef\xbb\xbf"):
-        add("R16 缺BOM", p.name, "PowerShell 5.1 会按 GBK 读，中文乱码")
+        add(R16_KEY, p.name, "PowerShell 5.1 会按 GBK 读，中文乱码")
 
 # ---------------- R18 孤立文件
 for name, (f, text) in ALL.items():
@@ -207,7 +234,7 @@ for name, (f, text) in ALL.items():
     refs = sum(1 for other, (_, t) in ALL.items()
                if other != name and re.search(rf"\b{name}\b", t))
     if refs == 0:
-        add("R18 孤立文件", name, f"{len(text.splitlines())} 行")
+        add(R18_KEY, name, f"{len(text.splitlines())} 行")
 
 # ---------------- R19 常量写死在核心外
 CORE_CENTER = {"disc_cfg", "game_cfg", "disc_stoploss", "tune_plan",
@@ -216,7 +243,7 @@ for name, (f, text) in ALL.items():
     if name in CORE_CENTER or name.startswith(("audit_", "gen_")):
         continue
     for m in re.finditer(r"^([A-Z][A-Z_]{3,})\s*=\s*(\d+)\s*(?:#.*)?$", text, re.M):
-        add("R19 常量散落", name, f"{m.group(1)} = {m.group(2)}")
+        add(R19_KEY, name, f"{m.group(1)} = {m.group(2)}")
 
 # ---------------- R20 未验证的分支
 for name, (f, text) in ALL.items():
@@ -224,21 +251,36 @@ for name, (f, text) in ALL.items():
         if re.search(r"(TODO|FIXME|待查|未验证|未测试|待确认|未知)", line):
             s = line.strip()
             if s.startswith("#") or '"""' not in s:
-                add("R20 未验证", name, f"L{i} {s[:56]}")
+                add(R20_KEY, name, f"L{i} {s[:56]}")
 
 # ============================================ 输出
 print("=" * 82)
 print("全量深度体检（按 42 条教训抽出的 20 条可自动化规则）")
 print("=" * 82)
 
+# **key 只在这里定义一次**（BUG-044）。
+#
+# 原来 `add("R02 OR兜底吃0", ...)` 和 `RULE_ORDER` 里的 `"R02 OR兜底"`
+# 是**两处手写字面量**，差 4 个字就永远对不上 —— 而症状是「打 ✔」，
+# 看不出来。现在两边都用同一个常量，改名字只改一处。
+
 RULE_ORDER = [
-    "R01 死import", "R02 OR兜底", "R03 常量冲突", "R04 死函数",
-    "R05 硬编码角色", "R06 静默默认", "R07 吞错误", "R09 引用不存在",
-    "R11 重复行", "R16 缺BOM", "R18 孤立文件", "R19 常量散落",
-    "R20 未验证",
+    R01_KEY, R02_KEY, R03_KEY, R04_KEY,
+    R05_KEY, R06_KEY, R07_KEY, R09_KEY,
+    R11_KEY, R16_KEY, R18_KEY, R19_KEY,
+    R20_KEY,
 ]
 total = 0
+missing_rules = []
 for rule in RULE_ORDER:
+    # **规则没实现要说出来，不能打勾**（BUG-044）。
+    #
+    # `issues` 是 defaultdict —— 光 `issues.get(rule)` 分不出
+    # 「跑了但 0 处」和「根本没代码写这个 key」。
+    if rule not in _IMPLEMENTED:
+        print(f"\n{rule:<16} ✘ 规则未实现（没有代码往这个 key 里写）")
+        missing_rules.append(rule)
+        continue
     items = issues.get(rule) or []
     if not items:
         print(f"\n{rule:<16} ✔ 0 处")
@@ -252,6 +294,9 @@ for rule in RULE_ORDER:
 
 print()
 print("=" * 82)
+if missing_rules:
+    print(f"✘ **{len(missing_rules)} 条规则没有实现**：{missing_rules}")
+    print(f"  这些行的「✔ 0 处」是假的 —— 它们压根没跑。")
 print(f"合计 {total} 处待看")
 print("=" * 82)
 

@@ -8925,3 +8925,73 @@ class TestAuditSelfActuallyChecks(unittest.TestCase):
         seg = code[i:i + 400]
         self.assertNotIn('"core"', seg,
                          "又把 core/ 库模块算进「工具」了 —— 会全成未登记")
+
+class TestAuditLessonsKeysMatch(unittest.TestCase):
+    """`audit_lessons` 写 key 和查 key 必须是同一个常量（BUG-044）。
+
+    ## 原来的病
+
+        add("R02 OR兜底吃0", ...)      # 写
+        RULE_ORDER = ["R02 OR兜底"]    # 查 —— 差 4 个字
+
+    `issues.get(rule)` 永远返回 None，于是打印 **✔ 0 处**。
+    实测被吞掉 35 处（R02 1 处 + R07 34 处）。
+
+    更阴的是：`add("R03 常量冲突")` 这种**压根没实现的规则**也显示 ✔ 0 处 ——
+    和「跑了但没问题」长得一模一样。
+
+    ## 现在
+
+    key 收成常量（`R02_KEY` …），两边共用；`add()` 记录哪些 key 真被写过，
+    `RULE_ORDER` 里没实现的那条报 **✘ 规则未实现**。
+    """
+
+    def _src(self):
+        import pathlib
+        # **要剥注释再查** —— 文件里有一段注释在讲「原来用的是手写字面量」，
+        # 不剥的话测试会把自己绊倒。
+        return _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "audit_lessons.py").read_text(encoding="utf-8"))
+
+    def test_uses_key_constants(self):
+        src = self._src()
+        for k in ("R02_KEY", "R07_KEY", "R01_KEY"):
+            self.assertIn(k, src, f"没有 {k} —— 又会写手写字面量")
+        # add(...) 里不许再出现手写的 "R0x 中文"
+        import re
+        bad = re.findall(r'add\(\s*"R\d\d ', src)
+        self.assertEqual(bad, [], f"add() 里还有手写 key：{bad}")
+
+    def test_tracks_implemented_keys(self):
+        src = self._src()
+        self.assertIn("_IMPLEMENTED", src,
+                      "没有记录「哪些 key 真被写过」—— 分不出「0 处」和「没实现」")
+
+    def test_reports_unimplemented_rules(self):
+        src = self._src()
+        self.assertIn("规则未实现", src,
+                      "规则没实现时又静默打勾了")
+
+
+class TestSmokeTestGuardsEmptyPython(unittest.TestCase):
+    """`smoke_test` 要先拦 `PY` 为空（BUG-047）。
+
+    `one_dragon_python()` 在「没装 OneDragon / 装的路径没猜中 / .venv 缺失」
+    三种情况返回 `""`。而 `subprocess.run([PY, ...])` 对空串会抛
+    `OSError: [WinError 87] 参数错误` —— 报错指向「参数」，
+    完全不提「你没装 OneDragon」。
+
+    其它 4 个起子进程的工具（`zzz_daily` / `zzz_disc_daily` /
+    `zzz_farm_plan` / `zzz_grind`）都有这个守卫，只有 `smoke_test` 漏了。
+    """
+
+    def test_has_py_guard(self):
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "smoke_test.py").read_text(encoding="utf-8"))
+        i = code.find("if not PY:")
+        self.assertGreater(i, -1, "smoke_test 又没有 PY 守卫了")
+        seg = code[i:i + 1200]
+        self.assertIn("SystemExit(2)", seg, "守卫里没有 exit 2")
+        self.assertIn("check_config", seg,
+                      "守卫里没告诉用户去看 check_config")

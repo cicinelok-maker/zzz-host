@@ -14,7 +14,32 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
 from core.paths import one_dragon_python, one_dragon_env
+
 PY = one_dragon_python()
+# **`PY` 可能是空串 —— 要先拦，别等 subprocess 崩**（BUG-047）。
+#
+# `one_dragon_python()` 在三种情况会返回 `""`：
+#   ① 机器上没装 OneDragon
+#   ② 装了但不在猜的那几个路径里、也没配 `paths.json`
+#   ③ `.venv/Scripts/python.exe` 不在
+#
+# 而下面 `subprocess.run([PY, "-u", ...])` 对空串会抛
+# `OSError: [WinError 87] 参数错误`（`zzz_daily` 那边踩过同一个坑，RT-03）——
+# 报错指向「参数」，完全不提「你没装 OneDragon」。
+#
+# 其它 4 个会起子进程的工具（`zzz_daily` / `zzz_disc_daily` /
+# `zzz_farm_plan` / `zzz_grind`）都有这个守卫，只有 `smoke_test` 漏了。
+if not PY:
+    print("=" * 66)
+    print("✘ 没找到 OneDragon 自带的 python.exe")
+    print("  smoke_test 要在 OneDragon 的环境里跑子进程，没有它就什么都验不了。")
+    print()
+    print("  怎么办：")
+    print("    1) python tools/check_config.py        # 看它报什么")
+    print("    2) 在 paths.json 里配 one_dragon_home / zzz_python")
+    print("    3) 或者设环境变量 ONE_DRAGON_HOME")
+    print("=" * 66)
+    raise SystemExit(2)
 # **必须叠加在系统环境之上，不能替换**（BUG-167）。
 #
 # `one_dragon_env()` 只返回 2 个键（PYTHONPATH / PYTHONIOENCODING），
