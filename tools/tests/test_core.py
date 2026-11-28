@@ -9025,11 +9025,24 @@ class TestCostAssumptionsAreMarked(unittest.TestCase):
             self.assertIn(k, e["assumed"], f"{k} 应该被标成假设")
 
     def test_output_uses_tilde(self):
+        """**真跑一次**看输出里有没有 `~`，而不是搜源码里的字面量。
+
+        原来搜的是 `"~{v}"` —— 我把那行重写成 `f"~{e[k]}"` 它就红了，
+        而**行为和之前一模一样**（照样打 `~54`）。
+        **拿源码字面量当断言，锁的是写法不是行为。**
+        """
+        import subprocess
+        import sys
         import pathlib
-        code = _code((pathlib.Path(__file__).resolve().parent.parent
-                      / "zzz_cost.py").read_text(encoding="utf-8"))
-        self.assertIn("~{v}", code, "输出没有加 `~` 前缀")
-        self.assertIn("常量假设", code, "脚注没说明这三列是假设")
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        r = subprocess.run(
+            [sys.executable, "-u", "tools/zzz_cost.py", "佩洛伊斯"],
+            cwd=str(root), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=180)
+        out = r.stdout or ""
+        self.assertEqual(r.returncode, 0, f"跑了但失败：{r.stderr[:200]}")
+        self.assertIn("~", out, "输出里没有 `~` 前缀 —— 假设项和实测项长得一样")
+        self.assertIn("常量假设", out, "脚注没说明这三列是假设")
 
 
 class TestEveryToolFixesConsoleEncoding(unittest.TestCase):

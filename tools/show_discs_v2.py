@@ -20,10 +20,16 @@ for it in d[:5]:
         has_pct = s.get("pct")
         if has_pct is None:
             has_pct = "%" in str(s.get("value", ""))
-        pct = "%" if has_pct else ""
-        raw = s.get("raw") or s.get("name", "")
-        print(f"    {s.get('name', ''):<12} {s.get('value', '')}{pct:<2}  "
-              f"rolls={s.get('rolls', 0)}   原始={raw!r}")
+        # **别出现双百分号**（BUG-150）：`value` 自己可能已经带 `%`
+        # （新结构里就是这样，如 `"3.0%"`），再拼一个就成 `3.0%%`。
+        _val = str(s.get("value", ""))
+        pct = "%" if (has_pct and not _val.endswith("%")) else ""
+        # **`原始=` 那列原来永远等于左边**（BUG-150）：新结构没有 `raw`，
+        # 它回落成 `name`，于是两列一模一样。没有真 `raw` 就不打这一列。
+        _raw = s.get("raw")
+        _tail = f"   原始={_raw!r}" if _raw else ""
+        print(f"    {s.get('name', ''):<12} {_val}{pct:<2}  "
+              f"rolls={s.get('rolls', 0)}{_tail}")
     print(f"    有效 = {it['eff_rolls']}")
     print()
 

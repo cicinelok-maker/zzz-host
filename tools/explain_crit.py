@@ -51,6 +51,24 @@ if not _DV2.exists():
     raise SystemExit(2)
 d = json.loads(_DV2.read_text(encoding="utf-8"))
 
+# **旧的 discs_v2 schema 要给清楚提示，不能 traceback**（BUG-154）。
+#
+# 下面 `it["subs"]` 是直接下标 —— 旧格式（字段名不同）会抛 `KeyError`，
+# 用户看到 30 行栈，最后停在 `subs` 那一行，
+# 而**真正该做的是重跑一次 `zzz_disc_v2`**。
+#
+# 退出码 2 = 配置/数据缺失，和「参数写错」(9)、「读不到数据」(8) 分开。
+if not isinstance(d, list) or not d:
+    print("✘ od_test/discs_v2.json 是空的或格式不对")
+    print("   重跑一次：python tools/zzz_disc_v2.py <角色名>")
+    raise SystemExit(2)
+_missing = [k for k in ("subs", "level") if k not in (d[0] or {})]
+if _missing:
+    print(f"✘ od_test/discs_v2.json 是**旧格式**（缺字段：{_missing}）")
+    print(f"   现在这份是 {sorted((d[0] or {}).keys())}")
+    print("   重跑一次生成新的：python tools/zzz_disc_v2.py <角色名>")
+    raise SystemExit(2)
+
 print(f"有效 {sorted(GOOD)}　次选 {sorted(HALF)}\n")
 print(f"{'盘':<16}{'等级':>5}{'总升级':>6}{'有效升级':>8}{'命中率':>7}  判定")
 print("-" * 66)

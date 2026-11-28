@@ -212,26 +212,38 @@ def main() -> int:
         print("要指定角色或 --all")
         return 2
 
-    print(f"{'角色':<8} {'等级':>4} {'认证章':>6} {'芯片':>6} {'高维':>5} "
-          f"{'残蜕':>4} {'蓄电池':>6} {'电量':>7}  技能数据")
-    print("-" * 76)
+    # **按显示宽度对齐**（BUG-155）。
+    #
+    # `{'角色':<8}` 是按**字符数**补 —— 而中文两列宽。于是表头那行
+    # 自己就先不对齐了（`角色` 2 字符补到 8 = 16 列，`认证章` 3 字符补到 6 = 12 列），
+    # 下面的数字列跟着整体右移。用 `core.table.pad` 按实际列宽算。
+    # **用 core.table.render 一次算好列宽**（BUG-155）。
+    #
+    # 手写 `{:<8}` 是按字符数补，而中文两列宽 —— 表头和数据各补各的，
+    # 一对不齐就整列错位。`render` 的列宽从**表头 + 所有数据行**一起算，
+    # 名字再长也不会错位。
+    from core.table import render as _render
     rows = []
+    _rows = []
     for n in names:
         e = estimate(n, levels.get(n, 1))
         b = to_battery(e)
         total = sum(b.values())
         rows.append((n, e, b, total))
         flag = "有" if e["skills_known"] else "缺"
-
-        def _v(key, width):
-            """假设项前面加 `~`，宽度不因此变。"""
-            v = e[key]
-            txt = f"~{v}"
-            return f"{txt:>{width}}" if len(txt) <= width else txt
-
-        print(f"{n:<8} {e['lv']:>4} {e['cert']:>6} {e['chip']:>6} "
-              f"{_v('data', 5)} {_v('relic', 4)} {_v('batt', 6)} "
-              f"{total:>7}  {flag}")
+        # 带 `~` 的三列是**常量假设**，不是量出来的（`assumed` 标记）
+        def _a(k):
+            return f"~{e[k]}"
+        _rows.append([n, e["lv"], e["cert"], e["chip"],
+                      _a("data"), _a("relic"), _a("batt"), total, flag])
+    _tbl = _render(
+        ["角色", "等级", "认证章", "芯片", "高维", "残蜕", "蓄电池",
+         "电量", "技能数据"],
+        _rows,
+        aligns=["<", ">", ">", ">", ">", ">", ">", ">", "<"],
+    )
+    for _line in _tbl:
+        print(_line)
 
     if len(rows) > 1:
         print("-" * 76)
