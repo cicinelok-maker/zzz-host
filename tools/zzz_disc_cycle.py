@@ -288,6 +288,26 @@ def dismantle_all_abandoned(ui: Ui, m: Machine, expect: int | None = None,
     print(f"  ✔ 两道闸通过（{n} 张，占库 {n / total:.0%}）" if total > 0
           else f"  ✔ 数量闸通过（{n} 张）")
 
+    # ---- **列出将被拆掉的盘**（BUG-246 的拆解那半）----
+    #
+    # 两道闸只保证了「数量对」，**没让人看见具体是哪几张**。
+    # 用户看到的是「拆 5 张」，而 5 张里可能混着手工标的心头好。
+    #
+    # 此刻屏幕状态是确定的：**筛选 = 已弃置**、**按等级降序**
+    # （`sort_by_level` 切的），所以**这一屏就是待拆清单的开头**。
+    # 把它的原文本打出来，比再写一套「逐行配对套装+等级」的抓取可靠 ——
+    # 后者要处理 OCR 把「Lv0」读成「LvO」之类，而这里只是给人看。
+    #
+    # 强调：**这仍然是「已弃置」的全部，不是本轮算出来的那些**（BUG-003）。
+    print(f"  ── 将被拆掉的盘（已弃置 {n} 张，按等级降序）──")
+    _visible_txt = vs.text((60, 120, 1100, 980))
+    _rows = [x.strip() for x in _visible_txt.splitlines() if x.strip()]
+    for _r in _rows[:min(len(_rows), n + 4)]:
+        print(f"    {_r[:64]}")
+    if len(_rows) > n + 4:
+        print(f"    …（屏上还有 {len(_rows) - n - 4} 行文字，自己看一眼）")
+    print(f"  ── 一共 {n} 张。**拆解不可逆** ──")
+
     # 快速选择 → 全选已弃置 → 确认
     q = vs.find("快速选择", (0, 900, 700, 1080))
     if not q:

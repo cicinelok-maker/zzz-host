@@ -9648,3 +9648,55 @@ class TestTodayTunedGuard(unittest.TestCase):
         self.assertIn('"调律位号"', code, "进度记录里没写 调律位号")
         self.assertIn("_tuned_now.append(_slot)", code,
                       "调律成功了没记下来 —— 下次判不出来")
+
+class TestDismantleShowsWhatWillDie(unittest.TestCase):
+    """拆解前要**把待拆的盘列出来**（BUG-246 的拆解那半）。
+
+    ## 病
+
+    `dismantle_all_abandoned` 有三层保护里只有两层：
+
+    · 闸 1 比例：已弃置数 / 库总数 <= `max_dismantle_ratio`
+    · 闸 2 数量：已弃置数必须**正好等于**本轮标记数
+
+    两闸只保证「**数量**对」，**没让人看见具体是哪几张**。
+    用户看到的是「拆 5 张」，而 5 张里可能混着手工标的心头好 ——
+    而拆解**不可逆**。
+
+    ## 现在
+
+    两闸通过之后、点「快速选择」之前，打印：
+
+    · 「将被拆掉的盘（已弃置 N 张，按等级降序）」
+    · 当前屏的原文本（此时筛选=已弃置、按等级降序 —— 那一屏就是清单）
+    · 「一共 N 张。**拆解不可逆**」
+
+    **为什么打原文本而不是逐行配对套装+等级**：后者要额外处理 OCR 把
+    `Lv0` 读成 `LvO` 之类，而这里的目的只是**让人看见**。
+    """
+
+    def test_lists_before_dismantling(self):
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_disc_cycle.py").read_text(encoding="utf-8"))
+        self.assertIn("将被拆掉的盘", code, "拆之前没列出清单")
+        self.assertIn("拆解不可逆", code, "清单后面没强调不可逆")
+
+    def test_list_is_before_the_click(self):
+        """清单必须在点「快速选择」**之前**打 —— 打完再拆才有意义。"""
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_disc_cycle.py").read_text(encoding="utf-8"))
+        i_list = code.find("将被拆掉的盘")
+        i_click = code.find("快速选择")
+        self.assertGreater(i_list, -1)
+        self.assertGreater(i_click, i_list,
+                           "清单打在点击之后了 —— 用户看不到就得先拆了")
+
+    def test_two_gates_still_there(self):
+        """加清单不能把两道闸弄丢。"""
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_disc_cycle.py").read_text(encoding="utf-8"))
+        self.assertIn("max_dismantle_ratio", code, "比例闸没了")
+        self.assertIn("n != expect", code, "数量闸没了")
