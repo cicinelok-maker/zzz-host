@@ -231,7 +231,18 @@ def run_from_targets(agents: list[str], run_it: bool, max_n: int = 0) -> int:
         cmd = [PY, "-u", str(HERE / "zzz_daily.py"), a]
         if run_it:
             cmd.append("--run")
-        r = subprocess.run(cmd, cwd=str(BASE))
+        # **批量入口也要 timeout**（BUG-173）。
+        #
+        # 这里故意**不 capture** —— 子进程的输出要直接给用户看。
+        # 但没有 timeout 的话，一个卡死的子进程会让整批永远停在那里，
+        # 而 `--from-targets` 是「下班前挂着跑」的用法，没人盯着。
+        #
+        # 7200 秒 = 2 小时，和单角色路径的默认值一致（`run()` 的 timeout）。
+        try:
+            r = subprocess.run(cmd, cwd=str(BASE), timeout=7200)
+        except subprocess.TimeoutExpired:
+            print(f"  ⚠ {a} 超过 2 小时没结束，已放弃它，继续下一个")
+            continue
         if r.returncode != 0:
             print(f"  ⚠ {a} 返回 {r.returncode}，继续下一个")
     print()

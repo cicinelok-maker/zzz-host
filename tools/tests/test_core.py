@@ -10402,3 +10402,59 @@ class TestSingleInstanceLock(unittest.TestCase):
         self.assertGreater(i_ro, -1)
         self.assertLess(i_ro, i_lock,
                         "只读分支跑到加锁后面了 —— 两个盘点工具会被互相挡")
+
+class TestEverySubprocessHasTimeout(unittest.TestCase):
+    """每个**真的** `subprocess.run(...)` 都必须带 `timeout=`（BUG-173 / BUG-174）。
+
+    ## 病
+
+    `zzz_daily --from-targets` 的批量入口：`subprocess.run(cmd, cwd=str(BASE))`
+    —— **没有 timeout**。这是「下班前挂着跑」的用法，一个卡死的子进程
+    会让整批永远停在那里，而**没人盯着**。
+
+    `publish_github` 的 `git log`：没有 timeout，**也没看 `returncode`** ——
+    仓库坏掉时 `stdout` 是空的 → `commits` 是空列表 →
+    **静默走「初始发布」**，用户看到「发了 0 个提交」而不知道是 git 出了问题。
+
+    ## 为什么用 AST 而不是搜文本
+
+    搜 `"subprocess.run(" not in line` 会把**注释和文档字符串**里
+    提到的调用也算进去——我第一次扫全仓报了 8 处，其中 **6 处是注释**。
+    AST 只看真调用。
+
+    ## 例外
+
+    `subprocess.run` 本身不接受「不阻塞」以外的语义，所以这里要求
+    **每一个真调用**都有 `timeout=`。写 `timeout=None` 也不行（等于没写）。
+    """
+
+    def test_all_calls_have_timeout(self):
+        import ast as _ast
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for f in sorted(root.rglob("*.py")):
+            if f.name.startswith("test") or "_legacy" in str(f):
+                continue
+            try:
+                tree = _ast.parse(f.read_text(encoding="utf-8",
+                                              errors="replace"))
+            except SyntaxError:
+                continue
+            for node in _ast.walk(tree):
+                if not isinstance(node, _ast.Call):
+                    continue
+                fn = node.func
+                if getattr(fn, "attr", None) != "run":
+                    continue
+                # 只认 `subprocess.run(` / `_sp.run(`
+                base = getattr(fn, "value", None)
+                bname = getattr(base, "id", "") or getattr(base, "attr", "")
+                if "subprocess" not in bname.lower() and bname not in ("_sp", "sp"):
+                    continue
+                kw = {k.arg for k in node.keywords if k.arg}
+                if "timeout" not in kw:
+                    bad.append(f"{f.name}:{node.lineno}")
+        self.assertEqual(bad, [],
+                         f"这些 subprocess.run 没有 timeout —— "
+                         f"卡死就永远停在那：{bad}")

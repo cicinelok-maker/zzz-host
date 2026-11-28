@@ -308,10 +308,25 @@ def main() -> int:
     # ---- 5 建提交 —— 保留本地 git 历史
     print()
     print("── 建提交（按本地 git 历史）──")
-    log = subprocess.run(
-        ["git", "log", "--reverse", "--format=%H|%s|%an|%ae|%aI"],
-        cwd=str(root), capture_output=True, text=True, encoding="utf-8",
-        errors="replace")
+    # **`git log` 要 timeout，也要看 returncode**（BUG-174）。
+    #
+    # 原来没有 timeout 也不看 `returncode`：仓库坏掉 / 有锁文件 /
+    # 不是 git 仓库时，`stdout` 是空的 -> `commits` 是空列表 ->
+    # **静默走「初始发布」那条路**，用户看到的是「发了 0 个提交」，
+    # 完全不知道是 git 出了问题。
+    try:
+        log = subprocess.run(
+            ["git", "log", "--reverse", "--format=%H|%s|%an|%ae|%aI"],
+            cwd=str(root), capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=120)
+    except subprocess.TimeoutExpired:
+        print("  ✘ git log 超时（120 秒）—— 仓库可能被锁住了")
+        return 1
+    if log.returncode != 0:
+        print(f"  ✘ git log 失败（exit={log.returncode}）")
+        print(f"     {(log.stderr or '').strip()[:300]}")
+        print(f"     这个仓库可能不完整，或者有 .git/index.lock 卡着。")
+        return 1
     commits = [x for x in (log.stdout or "").splitlines() if "|" in x]
     print(f"  本地 {len(commits)} 个提交")
 
