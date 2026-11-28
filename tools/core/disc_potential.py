@@ -88,8 +88,48 @@ def hit_ratio(level: int, subs) -> float:
     return eff / 4.0
 
 
+def _as_dict(s):
+    """把 `"攻击力+2"` 这种字符串统一成 dict 形态。
+
+    ## 为什么需要（BUG-019）
+
+    `tune_verdict` 会把 `zzz_plan.eff_of` 生成的**字符串列表**
+    （`["攻击力+2", "暴击率+0"]`）原样传进 `potential_eff`，
+    而下游 `effective_rolls` / `hit_ratio` 假定每个元素都是 dict、
+    直接 `s.get(...)` —— 于是：
+
+        potential_eff(0.0, 0, 15, ['攻击力+2'])
+        AttributeError: 'str' object has no attribute 'get'
+
+    **调律判定这条路一走到就崩**，而且崩在「要不要花母盘」的决策点上。
+
+    这里在入口统一归一化，比在每个消费方加分支安全。
+    """
+    if isinstance(s, dict):
+        return s
+    if not isinstance(s, str):
+        return {"name": "", "value": 0, "pct": False}
+    import re as _re
+    t = (s or "").strip()
+    pct = "%" in t
+    t = t.replace("%", "")
+    m = _re.match(r"^(.*?)([+\-]?\d+(?:\.\d+)?)?$", t)
+    name = (m.group(1) if m else t).strip()
+    num = m.group(2) if m and m.group(2) else "0"
+    try:
+        val = float(num)
+    except ValueError:
+        val = 0.0
+    return {"name": name, "value": val, "pct": pct}
+
+
 def potential_eff(eff: float, level: int, cap: int, subs) -> float:
-    """当前有效值 + 升满的期望增量。"""
+    """当前有效值 + 升满的期望增量。
+
+    `subs` 里每个元素可以是 dict，也可以是 `"攻击力+2"` 这种字符串 ——
+    入口会统一归一化（BUG-019）。
+    """
+    subs = [_as_dict(s) for s in (subs or [])]
     r = effective_rolls(level, cap, subs)
     if r == 0:
         return eff

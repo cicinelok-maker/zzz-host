@@ -8599,3 +8599,98 @@ class TestFarmPlanSkipsInvalidSnapshot(unittest.TestCase):
                       / "zzz_farm_plan.py").read_text(encoding="utf-8"))
         self.assertIn('st.get("_valid")', code,
                       "zzz_farm_plan 没按 _valid 判 —— 无效快照会被当成真实数据")
+
+class TestPotentialEffAcceptsStrings(unittest.TestCase):
+    """`potential_eff` 要能吃 `"攻击力+2"` 这种字符串（BUG-019）。
+
+    ## 原来的病
+
+    `tune_verdict` 会把 `zzz_plan.eff_of` 生成的**字符串列表**
+    原样传进 `potential_eff`，而下游 `effective_rolls` / `hit_ratio`
+    假定每个元素都是 dict、直接 `s.get(...)`：
+
+        potential_eff(0.0, 0, 15, ['攻击力+2'])
+        AttributeError: 'str' object has no attribute 'get'
+
+    **调律判定一走到就崩**，而且崩在「要不要花母盘」的决策点上。
+    现在入口统一用 `_as_dict` 归一化，两种形态都收。
+    """
+
+    def test_string_subs_do_not_crash(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.disc_potential import potential_eff
+        for subs in (["攻击力+2"], ["攻击力百分比+2", "暴击率+0"],
+                     ["生命值+0"], []):
+            potential_eff(0.0, 0, 15, subs)
+
+    def test_dict_subs_still_work(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.disc_potential import potential_eff
+        r = potential_eff(0.0, 0, 15,
+                          [{"name": "攻击力", "value": 2, "pct": False}])
+        self.assertIsInstance(r, float)
+
+    def test_as_dict_parses(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.disc_potential import _as_dict
+        self.assertEqual(_as_dict("攻击力+2")["name"], "攻击力")
+        self.assertEqual(_as_dict("攻击力+2")["value"], 2.0)
+        self.assertFalse(_as_dict("攻击力+2")["pct"])
+        self.assertTrue(_as_dict("攻击力百分比+2.5%")["pct"])
+        self.assertEqual(_as_dict("暴击率")["value"], 0.0)
+
+
+class TestSlotMapExcludesEngineByDistance(unittest.TestCase):
+    """音擎要按**到环心的距离**排除，不能靠 `"60/60"` 文本（BUG-025）。
+
+    ## 原来的病
+
+    `if "60/60" in t: continue` —— 拿「满级」当音擎的特征。两个方向都错：
+    · 满级**驱动盘**的标签也可能带 60/60 -> **误排除**
+    · 音擎**没满级**时不带 60/60 -> **漏排除**
+
+    漏排除更要命：音擎在环形**中心** `(CX, CY)`，而分位靠 `x < CX` 判左右 ——
+    中心的 x 正好等于 CX，判 False -> 落到「中排右侧」= **5 号位**，
+    并且和真正的 5 号位同 key，**后写覆盖先写**。
+
+    实测各标签到中心的距离：音擎 ≈0~60，真正的位号 ≥204。取 120。
+    """
+
+    class _Vs:
+        def __init__(self, items):
+            self._items = items
+
+        def items(self, region):
+            return self._items
+
+    @staticmethod
+    def _mk(x, y, t):
+        return {"cx": x, "cy": y, "text": t}
+
+    def test_engine_at_center_excluded_without_text(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import slots as S
+        vs = self._Vs([self._mk(1345, 620, "等级20/20"),
+                       self._mk(1663, 534, "等级15")])
+        m = S.slot_map(vs)
+        self.assertIn(5, m)
+        self.assertNotEqual(m[5][0], 1345, "5 号位被音擎的坐标占了")
+
+    def test_full_level_disc_not_excluded(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import slots as S
+        vs = self._Vs([self._mk(1150, 561, "等级60/60"),
+                       self._mk(1570, 340, "等级60/60")])
+        m = S.slot_map(vs)
+        self.assertIn(2, m, "满级驱动盘被误当成音擎排除了")
+        self.assertIn(6, m)

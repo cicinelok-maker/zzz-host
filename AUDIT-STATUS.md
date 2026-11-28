@@ -59,6 +59,10 @@
 | BUG-247 | `od_material_farm` 清空用户计划 | RT-07：`--plan-only` 不写配置 |
 | BUG-255 | `zzz_status` 把 `disc_color.report` 连调两次 | E14（同 BUG-077） |
 | BUG-146 | `zzz_skill_target` 读「岗位」（7/64 才有） | 已修：`zzz_skill_target.py:89` 改成「先看岗位，没有就用定位」——**64/64 都有定位** |
+| BUG-012 | 纠错函数全是死代码 | 已修（**删掉**，审计给的第二个选项）：`split_stat` / `correct_set` / `valid_level` / `valid_percent` / `parse_number` / `correct` 全部已删，`vocab` 现在只剩 `stat_name_of` + 数据表 |
+| BUG-013 | 强化次数上限算成 7 | 已修：实测 `resolve('攻击力百分比', 24, True)` → `('攻击力百分比', 0)`，不再返回 7 |
+| BUG-019 | 调律路径传错 subs 类型直接崩 | **2026-11-28 修**：`potential_eff` 入口统一用 `_as_dict` 归一化，字符串 `"攻击力+2"` 不再崩；dict 形态没退化 |
+| BUG-025 | 环形中心的音擎被当成 5 号位 | **2026-11-28 修**：改成按「到 `(CX,CY)` 的距离 < `ENGINE_RADIUS(120)`」排除，不再靠 `"60/60"` 文本。三种情况实测：音擎无/有 60/60 都正确排除；**满级驱动盘带 60/60 现在保留**（原来会误排除） |
 | BUG-026 | 角色名正则只认 2~6 纯汉字，9/64 选不中 | 已修：`pick_agent.py:106-121` —— 剥等级符号、允许 1~12 中文字、UI 词黑名单、整行拼接兜底 |
 | BUG-095 | `load_status` 不归一化角色名 | 已修：`core/state.py:131-135` 先 `canonical_agent` |
 | BUG-096 | `lenient_match` 阈值 1 让 11 对角色互认 | 已修（**比审计要求更严**）：短名字必须全等；实测 `本/柳`、`简/雅`、`安比/安东` 全 False。代价是 `丽娜/丽那` 也 False —— 方向是**安全**的（最多少一次早退，多走一次选人） |
