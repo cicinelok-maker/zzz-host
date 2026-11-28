@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import re
 import shutil
 import sys
@@ -145,7 +146,7 @@ def _canon_effective() -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     ap.add_argument("--apply", action="store_true")
     args = ap.parse_args()
 

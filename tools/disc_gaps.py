@@ -34,6 +34,7 @@ sys.path.insert(0, str(HERE))
 
 from core.disc_cfg import THRESHOLDS  # noqa: E402
 from core.game_cfg import DEFAULT_AGENT as _DEFAULT_AGENT  # 统一默认角色
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 
 META = json.loads((HERE / "disc_meta.json").read_text(encoding="utf-8"))
 
@@ -104,7 +105,7 @@ def should_stop_upgrading(level: int, cap: int, eff: float,
 def main() -> int:
     """命令行：演示两个功能。"""
     import argparse
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     ap.add_argument("--agent", default=_DEFAULT_AGENT)
     args = ap.parse_args()
 

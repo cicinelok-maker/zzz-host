@@ -36,6 +36,7 @@ sys.path.insert(0, str(HERE))
 
 from core import Vision, Input, Ui, anchors  # noqa: E402
 from core.machine import Machine  # noqa: E402
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 
 R_NAME = (80, 880, 620, 1030)
 R_GRID = (900, 60, 1920, 1080)
@@ -601,7 +602,7 @@ def list_agents(ui: Ui, m: Machine) -> dict[str, str]:
 
 if __name__ == "__main__":
     import argparse
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     ap.add_argument("name", nargs="?")
     ap.add_argument("--list", action="store_true")
     args = ap.parse_args()

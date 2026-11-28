@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import json
 import re
 import sys
@@ -57,7 +58,7 @@ def stat_of(s: str) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     ap.add_argument("--force-unknown", action="store_true",
                     help="角色不在库里也继续（按强攻模板判定，可能不准）")
     # **默认角色只有一个真相**：`core.game_cfg.DEFAULT_AGENT`（E16）。

@@ -65,6 +65,8 @@
 | BUG-209 | 未知角色不校验：`zzz_cost` / `zzz_skill_target` 凭空编表并 exit 0 | **2026-11-28 修**：两个工具 + `zzz_plan` 都加了 `resolve_agent(..., allow_unknown=False)`，认不出 **exit 3**。实测 `zzz_cost.py 不存在的角色XYZ` 从「exit 0 + 编出等级 1 / 电量 5480」变成「exit 3 + 列出 64 个可用角色」 |
 | BUG-230 | 角色名认不出时 `cfg_of` 没有「四件套」，`zzz_plan` 直接 KeyError | **2026-11-28 修**：根因是 `cfg_of` 的模板循环只补 **4** 个键，漏了 `四件套` —— 而 docstring 承诺 5 个。补进循环 + `setdefault("四件套", "")`。实测错字角色 **exit 3**（原来 `KeyError` exit 1） |
 | BUG-197 | 5 组同名区域常量指向不同屏幕区域 | **2026-11-28 核实并钉住**：实测 **6 组**（`R_PANEL` **6 种值**、`R_BOTTOM`/`R_DETAIL`/`R_TOP` 各 3 种、`GRID`/`R_GRID` 各 2 种）。这些值**各自对各自画面是对的**，不是功能 bug，是**命名危害**。全面改名要逐个真机验证坐标，风险大 —— 所以先加测试**把现状钉住**（新出现一组就红）。完整改名留待有真机窗口时做 |
+| BUG-198 | 进入「世界」的三条 verify 用了只在追踪任务时出现的文字 | 已修：所有进「世界」的边现在是 `verify=("快捷导航",)` + `verify_region=(1400,20,1800,340)`；「前往任务目标」只剩注释里（作为「恒假」的教训记载） |
+| BUG-220 | argparse 参数写错 → exit 2，与「配置缺失」同码 | **2026-11-28 修**：新增 `tools/core/cli.py`，`Parser` 覆盖 `error()` → **exit 9** + stderr `ARGERR:` 前缀。**40 个工具全部换过来**（0 处裸 `argparse.ArgumentParser`）。`AGENTS.md` 退出码表补了 9。实测 5 个工具参数错全部 exit 9 + ARGERR，`--help` 与正常路径不受影响 |
 | BUG-207 | `--json` 三份互相矛盾的清单 | 已修：`tools.json`（`gen_manifest` 解析 AST 得出）和 AGENTS.md 现在**都是同样 6 个**，与实测一致。审计说的 `zzz_auto`（文件不存在）已不在 AGENTS.md；`zzz_daily --json` → exit 2 现在是**有文档说明的行为**，不是矛盾 |
 | BUG-234 | 调律成功判定恒真，把失败文案也算成功 | **2026-11-28 修**：`zzz_disc_daily.py` 改用 `zzz_tune` 的**退出码**（成功 0 / 没等到结果 7）。原来 `"调律获得" in out_t or "定向" in out_t` **两个条件都恒真** —— 失败文案复述了关键词，而 `定向` 在任何 `--slot` 调用里都会打印。`zzz_tune` 的失败文案也改成「没等到结果画面」，不再复述成功关键词 |
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |

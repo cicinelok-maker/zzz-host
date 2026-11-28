@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import re
 import sys
 import time
@@ -163,7 +164,7 @@ def _write_cache(data: dict) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     # **子命令不是必填，默认 check**（BUG-073）。
     #
     # 文件头第一条用法就是：

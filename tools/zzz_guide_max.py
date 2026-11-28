@@ -59,6 +59,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -193,7 +194,7 @@ def main() -> int:
     # 现在：`argparse` 放在**第一行**，`--help` 在这里就退出，
     # 下面的 `Vision()/Input()/Ui()` 一行都不会执行。
     import argparse as _argparse
-    _argparse.ArgumentParser(
+    _Parser(
         description="把养成指南里的技能等级拉满（**会点游戏**，加 --help 只看说明，不会动）"
     ).parse_args()
 

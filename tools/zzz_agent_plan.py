@@ -46,6 +46,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import re
 import sys
 import time
@@ -597,7 +598,7 @@ def list_all(ui: Ui, max_pages: int = 10) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(
+    ap = _Parser(
         description="设置「特训目标」，让游戏自己路由到要刷的副本")
     ap.add_argument("agent", nargs="?", default="",
                     help="角色名，如 佩洛伊斯（--list 时可以不给）")

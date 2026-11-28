@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import json
 import re
 import sys
@@ -204,7 +205,7 @@ def judge(pairs: list[tuple[int, int]]) -> tuple[bool, str]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     for c in ("check", "upgrade"):
         p = sub.add_parser(c)

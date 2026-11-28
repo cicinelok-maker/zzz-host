@@ -55,6 +55,7 @@ python tools/zzz_guide.py --json             # 输出结构化 JSON
 ```
 """
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import json
 import re
 import sys
@@ -989,7 +990,7 @@ def read_detail_all(ui: Ui, max_scroll: int = 40) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(
+    ap = _Parser(
         description="读游戏内「养成指南 → 养成材料明细」（官方材料缺口）")
     ap.add_argument("--json", action="store_true", help="输出 JSON")
     ap.add_argument("--out", default="", help="写到文件")

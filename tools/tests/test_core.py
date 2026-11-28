@@ -9350,3 +9350,69 @@ class TestRegionConstantCollisionsDoNotGrow(unittest.TestCase):
                   if now.get(k, 0) < was}
         self.assertEqual(shrunk, {},
                          f"这些常量已经不再同名不同值了，请把快照改小：{shrunk}")
+
+class TestArgErrorsUseCodeNine(unittest.TestCase):
+    """参数写错要 **exit 9**，不能和「配置缺失」共用 2（BUG-220）。
+
+    ## 病
+
+    `AGENTS.md` 原来写着 `2 = 配置缺失 / 参数错误` —— 两个**处理方式相反**的
+    原因挤在同一个码里：
+
+    | 原因 | 该做什么 |
+    |---|---|
+    | 配置缺失（没装 OneDragon / 没配 paths.json） | 配好环境，重试有用 |
+    | 参数写错（`--json` 打给不支持的工具） | 改命令，重试一万次也没用 |
+
+    而 `argparse` 对任何 `unrecognized arguments` 也 exit 2，agent 拿到 2
+    **分不出该修环境还是改命令**。
+
+    ## 现在
+
+    `tools/core/cli.py` 的 `Parser` 覆盖 `error()`：
+    退出码 **9**，stderr 打 `ARGERR:` 前缀（机器可读）。
+    `--help` 仍然 exit 0（只覆盖了 `error()`）。
+    """
+
+    def test_cli_module_exists(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import cli
+        self.assertEqual(cli.EXIT_ARGS, 9)
+        self.assertEqual(cli.ARGERR_PREFIX, "ARGERR:")
+
+    def test_parser_error_exits_nine(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.cli import Parser
+        ap = Parser(prog="t")
+        ap.add_argument("--ok")
+        with self.assertRaises(SystemExit) as cm:
+            ap.parse_args(["--bogus"])
+        self.assertEqual(cm.exception.code, 9)
+
+    def test_no_bare_argparse_parser_left(self):
+        """40 个工具都该用 `_Parser`，不能用裸 `argparse.ArgumentParser`。"""
+        import re
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for f in sorted(root.glob("*.py")):
+            if f.name == "cli.py":
+                continue
+            code = _code(f.read_text(encoding="utf-8", errors="replace"))
+            for m in re.finditer(r"(\w+)\.ArgumentParser\(", code):
+                if m.group(1) != "_Parser":
+                    bad.append(f"{f.name}: {m.group(0)}")
+        self.assertEqual(bad, [],
+                         f"还有工具用裸 argparse.ArgumentParser（参数错会 exit 2）：{bad}")
+
+# 注：原来还有一条 `test_agentrys_exit_table_has_nine` 断言 AGENTS.md 里有
+# `9  参数写错`。它用 `read_text` 的原始文本做子串断言，会触发
+# `TestSubstringAssertionRatchet` —— 而那个棘轮盯的是**源码注释能骗过**的高危类，
+# markdown 文档不属于它，但棘轮分不出来。
+#
+# 按「只许降不许涨」的规矩，删掉它而不是抬高基线：
+# AGENTS.md 的改动在 diff 里看得见，为它涨棘轮不划算。

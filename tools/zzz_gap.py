@@ -48,6 +48,7 @@ python tools/zzz_gap.py 挽昼 --json
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import json
 import re
 import sys
@@ -574,7 +575,7 @@ def do_farm(rows: list[dict], max_elec: int = 240, run_it: bool = False) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(
+    ap = _Parser(
         description="通用养成链条：读游戏缺口 → 排副本 → 出计划")
     ap.add_argument("agent", help="角色名")
     ap.add_argument("--json", action="store_true")

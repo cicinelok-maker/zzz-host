@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import json
 import re
 import sys
@@ -73,7 +74,7 @@ def cur_levels(agent: str, st: dict) -> dict[str, int]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     ap.add_argument("agent", nargs="?")
     ap.add_argument("--all", action="store_true")
     args = ap.parse_args()

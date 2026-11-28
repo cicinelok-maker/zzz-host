@@ -5,6 +5,7 @@
 import sys
 from pathlib import Path
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 
 HERE_ = Path(__file__).resolve().parent
 BASE = HERE_.parent
@@ -41,7 +42,7 @@ def mesh(vs):
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     from core.game_cfg import DEFAULT_AGENT
     ap.add_argument("agent", nargs="?", default=DEFAULT_AGENT)
     # **必须显式加 --run 才会真拆**（BUG-009）。

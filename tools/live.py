@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import ctypes
 import ctypes.wintypes as wt
 import random
@@ -332,7 +333,7 @@ def enter_loop(win, ocr, tries: int = 4, gap: float = 10.0) -> int:
     return 5
 def main() -> int:
 
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     ap.add_argument("--probe", action="store_true",
                     help="【仅开发版】需要 agent_growth，发布集里没有")
     ap.add_argument("--enter", action="store_true")

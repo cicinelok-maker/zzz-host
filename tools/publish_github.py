@@ -46,6 +46,7 @@ python tools/publish_github.py --repo zzz-host --private
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import base64
 import fnmatch
 import json
@@ -182,7 +183,7 @@ def collect(root: pathlib.Path) -> list[pathlib.Path]:
     return sorted(out)
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="通过 GitHub API 发布")
+    ap = _Parser(description="通过 GitHub API 发布")
     ap.add_argument("--repo", default="zzz-host", help="仓库名")
     ap.add_argument("--private", action="store_true", help="建成私有仓库")
     ap.add_argument("--dry-run", action="store_true", help="只预览，不真传")

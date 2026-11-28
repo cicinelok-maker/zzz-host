@@ -34,6 +34,7 @@ python tools/zzz_farm_plan.py           # 旧的，别用了
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import json
 import re
 import sys
@@ -486,7 +487,7 @@ def main() -> int:
     print("  它读游戏官方养成指南的缺口，不依赖手写的材料表。")
     print("=" * 66)
     print()
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     ap.add_argument("--battery", type=int, default=240, help="电量预算")
     ap.add_argument("--convert", action="store_true",
                     help="刷完之后真的跑材料转化（会消耗低阶材料）。"

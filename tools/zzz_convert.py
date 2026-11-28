@@ -36,6 +36,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import json
 import re
 import sys
@@ -129,7 +130,7 @@ def open_convert_dialog(ui: Ui, slot: int) -> dict | None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     ap.add_argument("--slot", type=int, default=0, help="1-5，0 表示全部")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--agent", default=_DEFAULT_AGENT)

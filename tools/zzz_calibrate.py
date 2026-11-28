@@ -44,6 +44,7 @@ python tools/zzz_calibrate.py --auto          # 逐个引导校准全部
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import json
 import sys
 import time
@@ -76,7 +77,7 @@ def main() -> int:
     from core import fingerprint as fp
     import live
 
-    ap = argparse.ArgumentParser(description="生成界面指纹库")
+    ap = _Parser(description="生成界面指纹库")
     ap.add_argument("name", nargs="?", help="要校准的界面名（先用 --list 看）")
     ap.add_argument("--list", action="store_true", help="列出所有界面和校准状态")
     ap.add_argument("--auto", action="store_true",

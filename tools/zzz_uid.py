@@ -40,6 +40,7 @@ python tools/zzz_uid.py 47668477 --detail     # 顺便打印每个角色的精�
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import json
 import pathlib
 import sys
@@ -87,7 +88,7 @@ def load_roster() -> list[str]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="用 UID API 交叉核对角色库")
+    ap = _Parser(description="用 UID API 交叉核对角色库")
     ap.add_argument("uid", help="游戏 UID")
     ap.add_argument("--detail", action="store_true", help="打印每个角色的精确数据")
     ap.add_argument("--json", action="store_true")

@@ -57,6 +57,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import re
 import sys
 import time
@@ -341,7 +342,7 @@ def do_tune(ui: Ui, times: int = 10) -> tuple[bool, str, int]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     ap.add_argument("set_name")
     ap.add_argument("--times", type=int, default=10, choices=[1, 10])
     ap.add_argument("--slot", type=int, default=0, help="定向分区 1-6，0 表示不指定")

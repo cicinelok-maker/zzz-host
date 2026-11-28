@@ -40,6 +40,7 @@ from __future__ import annotations
 from core import atomic as _aw
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import json
 import sys
 import time
@@ -123,7 +124,7 @@ def enumerate_agents(ui, max_scroll: int = 20) -> list[str]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="枚举养成指南覆盖的角色")
+    ap = _Parser(description="枚举养成指南覆盖的角色")
     ap.add_argument("--diff", action="store_true",
                     help="和 state/agent_roster.json 对比")
     ap.add_argument("--json", action="store_true")

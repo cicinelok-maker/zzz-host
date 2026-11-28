@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import itertools
 import json
 import re
@@ -75,7 +76,7 @@ def set_name_of(detail: str, known: set[str]) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     ap.add_argument("agent")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--eff-loss-limit", type=float, default=1.5,

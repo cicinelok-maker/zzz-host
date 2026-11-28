@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import re
 import sys
 import time
@@ -205,7 +206,7 @@ def do_upgrade(ui: Ui, log: Journal, max_rounds: int = 8) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     u = sub.add_parser("upgrade")
     e = sub.add_parser("equip")

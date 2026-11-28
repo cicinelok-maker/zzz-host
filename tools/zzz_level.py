@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import json
 import re
 import sys
@@ -369,7 +370,7 @@ def cmd_roster(ui: Ui, m: Machine) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     p1 = sub.add_parser("read"); p1.add_argument("--agent", required=True)
     p2 = sub.add_parser("up")

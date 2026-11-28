@@ -27,6 +27,7 @@ python tools/zzz_who.py --graduated     只列「已毕业」的
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import json
 import sys
 from pathlib import Path
@@ -523,7 +524,7 @@ def history(agent: str) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="角色养成进度一览")
+    ap = _Parser(description="角色养成进度一览")
     ap.add_argument("--force-unknown", action="store_true",
                     help="角色不在库里也继续（按强攻模板判定，可能不准）")
     ap.add_argument("agent", nargs="?", help="看某个角色的详情")

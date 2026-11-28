@@ -37,6 +37,7 @@ python tools/zzz_launch.py --timeout 180
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import subprocess
 import sys
 import time
@@ -256,7 +257,7 @@ def enter_game(timeout: int = 90) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     ap.add_argument("--check", action="store_true", help="只检查不启动")
     ap.add_argument("--timeout", type=int, default=120, help="等窗口多少秒")
     ap.add_argument("--no-enter", action="store_true", help="不自动点进入游戏")

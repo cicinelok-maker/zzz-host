@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import os
 import sys
 from pathlib import Path
@@ -26,7 +27,7 @@ def main() -> int:
 
     现在：argparse + `main()` + `__main__` 守卫。
     """
-    ap = argparse.ArgumentParser(
+    ap = _Parser(
         description="分析距离小毕业还差多少，差在哪个位号")
     ap.add_argument("agent", nargs="?", default="",
                     help="角色名（也可以设环境变量 ZZZ_AGENT）")

@@ -38,6 +38,7 @@
 from __future__ import annotations
 
 import argparse
+from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 import json
 import re
 import subprocess
@@ -168,7 +169,7 @@ def upgrade_disc(slot: int, agent: str) -> tuple[bool, str]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = _Parser()
     # **默认角色只有一个真相**：`core.game_cfg.DEFAULT_AGENT`（E16）。
     # 写死作者自己的角色名，朋友的机器上会去操作一个不存在的角色。
     ap.add_argument("agent", nargs="?", default=_DEFAULT_AGENT)
