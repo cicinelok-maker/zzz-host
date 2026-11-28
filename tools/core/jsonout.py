@@ -75,13 +75,16 @@ def emit(tool: str, data: dict | None = None, agent: str = "",
         "tool": tool,
         "duration_s": round(time.time() - _START, 1),
     }
-    if agent:
-        out["agent"] = agent
-    if data is not None:
-        out["data"] = data
-    if artifacts:
-        out["artifacts"] = artifacts
-    if warnings:
-        out["warnings"] = warnings
+    # **字段要固定**（BUG-075）：
+    # 原来只在 truthy 时才加 `agent` / `data` / `artifacts` / `warnings` ——
+    # 于是同一个字段有时在、有时不在。而调用方（`read_battery_via_cli`、
+    # MCP 客户端）是按固定 schema 取的：`d.get("data")` 拿到 None 之后
+    # `(d.get("data") or {}).get("battery")` 这种兜底散落在各处。
+    #
+    # 「统一格式」的意思就是**键永远在，值可以是空**。
+    out["agent"] = agent
+    out["data"] = data if data is not None else {}
+    out["artifacts"] = artifacts or []
+    out["warnings"] = warnings or []
     out.update(extra)
     print(json.dumps(out, ensure_ascii=False))

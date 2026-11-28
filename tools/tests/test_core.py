@@ -10165,3 +10165,60 @@ class TestUnwiredConstantsDoNotGrow(unittest.TestCase):
         self.assertEqual(now, want,
                          f"「只定义不用」的区域常量变了：{now}\n"
                          f"新增的话：接线，或删掉，或更新这张表并标「未接线」")
+
+class TestJsonEmitFixedSchema(unittest.TestCase):
+    """`--json` 的输出**键要固定**（BUG-075）。
+
+    ## 病
+
+    `core/jsonout.emit` 原来只在 truthy 时才加字段：
+
+        if agent:    out["agent"] = agent
+        if data is not None:  out["data"] = data
+        if artifacts: out["artifacts"] = artifacts
+        if warnings:  out["warnings"] = warnings
+
+    于是同一个字段**有时在、有时不在**。而调用方是按固定 schema 取的 ——
+    只能到处写 `(d.get("data") or {}).get("battery")` 这种兜底。
+
+    **「统一格式」的意思就是键永远在，值可以是空。**
+
+    ## 顺带
+
+    `enabled` 默认是 **False**（BUG-072）—— 原来默认 True，
+    忘记传就会在**非 --json 模式**下也吐 JSON，把文本输出弄脏。
+    """
+
+    def test_all_keys_always_present(self):
+        import sys
+        import io
+        import json
+        import pathlib
+        import contextlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import jsonout
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            jsonout.emit("t", data=None, enabled=True)   # 全用默认值
+        d = json.loads(buf.getvalue())
+        for k in ("ok", "tool", "duration_s", "agent", "data",
+                  "artifacts", "warnings"):
+            self.assertIn(k, d, f"emit 输出缺 {k} —— schema 又变成「有时在有时不在」了")
+        self.assertEqual(d["data"], {})
+        self.assertEqual(d["artifacts"], [])
+        self.assertEqual(d["warnings"], [])
+        self.assertEqual(d["agent"], "")
+
+    def test_disabled_emits_nothing(self):
+        """`enabled=False`（默认）时什么都不打印。"""
+        import sys
+        import io
+        import pathlib
+        import contextlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import jsonout
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            jsonout.emit("t", data={"x": 1})
+        self.assertEqual(buf.getvalue(), "",
+                         "enabled 默认没关 —— 非 --json 模式会被吐一堆 JSON")

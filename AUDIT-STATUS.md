@@ -75,6 +75,8 @@
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
 | BUG-158 | MCP 的 `confirm` 不校验类型，`"false"` 被当 true | 已修：`zzz_mcp.py:305-312` 用 `_truthy()` 严格解析，注释点名 BUG-158 |
 | BUG-233 | MCP 收到非 object 的 JSON 崩掉整个服务；坏行静默丢弃 | **2026-11-28 修**：`handle()` 开头 `isinstance(msg, dict)` 不成立就回 **-32600**；`json.loads` 失败回 **-32700**。实测 `echo '[]'` 从「Traceback exit 1」变成规范错误响应、`echo 'not json'` 从「静默 exit 0」变成 Parse error，正常 `initialize` 不受影响 |
+| BUG-075 | `zzz_resource --json` 混着人类文本，字段还会缺 | **2026-11-28 修了「字段缺」那半**：`core/jsonout.emit` 原来只在 truthy 时才加 `agent` / `data` / `artifacts` / `warnings` —— 同一个字段有时在有时不在，调用方只能到处写 `(d.get("data") or {})`。**「统一格式」的意思就是键永远在、值可以为空**，改成固定 schema（实测空调用也有全部 7 个键）。<br>「混着文本」那半**是设计如此**（`--json` 不影响原来的文本输出），消费方 `read_battery_via_cli` 用 `for line in reversed(...): if line.startswith('{"ok"')` 取最后一行 JSON —— 能用，但要知道这个约定 |
+| BUG-080 | `zzz_disc_v2` 去重指纹不含主属性，漏读同套盘 | **已修**：`fingerprint()`（`zzz_disc_v2.py:89-101`）的 docstring 直接写着「**必须带 `slot` 和 `main`**（BUG-080）」，并列出原来会误合并的两种情形（主属性不同 / 位号不同），正是它会「漏读」的来源 |
 | BUG-054 | `click_slot` 的 FIXED 兜底永不执行，且与 slots.py 坐标已漂移 | **已修**：`zzz_disc_cycle.py` 里 **`FIXED` 已不存在**（兜底删掉了，不再留一条永不执行的分支） |
 | BUG-061 | `read_sub_colors` 的 `region` 形参是死的 | **已修/已迁**：`zzz_disc_v2.py` 里已没有 `read_sub_colors` |
 | BUG-071 | `START_HERE.md` 全错但在发布集里 | **已修**：复查 `START_HERE.md`（103 行）的**幽灵工具引用 = 0** —— 提到的 `zzz_*.py` / `od_*.py` 全都在 |
