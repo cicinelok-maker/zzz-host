@@ -59,6 +59,11 @@
 | BUG-247 | `od_material_farm` 清空用户计划 | RT-07：`--plan-only` 不写配置 |
 | BUG-255 | `zzz_status` 把 `disc_color.report` 连调两次 | E14（同 BUG-077） |
 | BUG-146 | `zzz_skill_target` 读「岗位」（7/64 才有） | 已修：`zzz_skill_target.py:89` 改成「先看岗位，没有就用定位」——**64/64 都有定位** |
+| BUG-026 | 角色名正则只认 2~6 纯汉字，9/64 选不中 | 已修：`pick_agent.py:106-121` —— 剥等级符号、允许 1~12 中文字、UI 词黑名单、整行拼接兜底 |
+| BUG-095 | `load_status` 不归一化角色名 | 已修：`core/state.py:131-135` 先 `canonical_agent` |
+| BUG-096 | `lenient_match` 阈值 1 让 11 对角色互认 | 已修（**比审计要求更严**）：短名字必须全等；实测 `本/柳`、`简/雅`、`安比/安东` 全 False。代价是 `丽娜/丽那` 也 False —— 方向是**安全**的（最多少一次早退，多走一次选人） |
+| BUG-097 | 维琳娜（风）「属性伤害」主词条永远判不到 | 已修：`expand_want` 用 `elem_terms()` 按属性族展开；实测 `风 → ['风伤害加成','风属性伤害加成',…]` |
+| BUG-130 | status 快照没有有效性标记 | 已修：`_valid` / `_slots_read` / `unread` / `_ts` 都写；`zzz_farm_plan` 现在按 `_valid` 跳过 |
 | BUG-027 | `status` 只在 `--json` 时写盘 | **2026-11-28 修**：写盘整段（102 行）从 `if args.json:` 里解放出来，无条件写；`--json` 只控制 stdout |
 | BUG-029 | 选不中角色返 4，全局表是 3 | **2026-11-28 修**：`zzz_status` 改 `return 3`（同文件另一处早就是 3），`tools.json` 已重生成 |
 | BUG-046 | 测试全 skip 也打印「✔ 全部通过」 | 已修：`run_tests.py:56-66`，全 skip 时 `return 2` |

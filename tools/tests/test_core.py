@@ -8575,3 +8575,27 @@ class TestExitCodesMatchGlobalTable(unittest.TestCase):
                         break
         self.assertEqual(bad, [],
                          f"「选不中角色」应该 return 3，这些不是：{bad}")
+
+class TestFarmPlanSkipsInvalidSnapshot(unittest.TestCase):
+    """`zzz_farm_plan` 要按 `_valid` 跳过无效快照（BUG-130）。
+
+    ## 原来的病
+
+    只判 `if not st`（文件不存在）。而两种情况文件都在、`total` 都是 0：
+
+        「6 个位号只读到 1 个」  -> 缺口**虚高**
+        「6 个位号全是空位」     -> 当成「缺很多」
+
+    只看 `total` 分不出来。`zzz_status` 写盘时会算 `_valid`
+    （= 6 个位号全读到且 `unread` 为空），这里直接信它。
+
+    **老文件没有这个键** —— 按「无效」处理更保守：宁可少算一个角色，
+    也不要按错数据去刷本。
+    """
+
+    def test_guard_uses_valid(self):
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_farm_plan.py").read_text(encoding="utf-8"))
+        self.assertIn('st.get("_valid")', code,
+                      "zzz_farm_plan 没按 _valid 判 —— 无效快照会被当成真实数据")

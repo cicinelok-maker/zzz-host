@@ -161,7 +161,18 @@ def collect() -> dict[str, dict]:
         st = load(BASE / "state" / f"status_{name}.json")
         # 没体检过的角色不参与统计——否则「slots 是空」会被当成 6 个位号全空，
         # 驱动盘缺口会虚高（实测虚高到 296 个）
-        if not st:
+        #
+        # **「文件存在但内容无效」也要跳过**（BUG-130）。
+        #
+        # 原来只判 `not st`（文件不存在）。而「读了 6 个位号只成功 1 个」
+        # 和「6 个位号全是空位」这两种情况，文件都在、`total` 都是 0，
+        # 只看 `total` 分不出来 —— 前者会把缺口算得**虚高**，
+        # 后者会让「没装盘」的角色被当成「缺很多」。
+        #
+        # `zzz_status` 写盘时会算 `_valid`（= 6 个位号全读到且 unread 为空），
+        # 这里直接信它。**老文件没有这个键** —— 按「无效」处理更保守：
+        # 宁可少算一个角色，也不要按错数据去刷本。
+        if not st or not st.get("_valid"):
             continue
         cfg = meta.get(name) or {}
 
