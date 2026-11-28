@@ -8291,3 +8291,74 @@ class TestEveryAgentCanFarm(unittest.TestCase):
                     bad.append(f"{name}/套装/{st}")
         self.assertEqual(bad, [], "这些词条/套装判盘不认识（会算 0 分）：\n  "
                          + "\n  ".join(bad))
+
+class TestDailyFarmAndJudge(unittest.TestCase):
+    """真机跑一整轮 `zzz_daily --run` 暴露的两个 bug（2026-11-28）。
+
+    ## A. 刷本这一步从来没成功过
+
+    `zzz_daily._farm_cmd()` 返回的是 `farm_cmd()` 的**完整命令行**
+    `[python, script, args...]`，而 `run()` 自己会前置 `[PY, "-u"]`：
+
+        r = subprocess.run([PY, "-u"] + args, ...)
+
+    于是实际命令变成：
+
+        python.exe -u python.exe --patrol 机师与叛甲 ...
+
+    Python 把 **exe 当脚本读** -> `SyntaxError: Non-UTF-8 code starting
+    with '\x90'`（0x90 是 exe 的填充字节），**0 秒内失败**。
+
+    真机跑 59 分钟，刷本那块 0 秒 NG，电量一点没花出去。
+    而单独跑 `od_material_farm --patrol ... --run` 是**完全正常**的
+    （实测刷了一次，电量 320->260）—— 所以问题只在调用方式。
+
+    ## B. 驱动盘做成了事却报「没做成事」
+
+    `OUTCOME_RULES["驱动盘"]` 只认 `✔ 已调` / `✔ 主词条`，
+    而那两条只在**调律**路径上。实际那一轮做的是**训练 + 换装**：
+
+        质量分 18.5 -> 21.0，4 号位 Lv0 有效1.5 -> Lv11 有效3.0
+
+    明明做成了，`judge()` 返回 0 -> 报「[!] 驱动盘这步没做成事」。
+    这个假阴性会让 `zzz_grind` 的收敛判断永远以为没进展。
+    """
+
+    def test_farm_args_have_no_interpreter(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import zzz_daily as D
+        args = D._farm_cmd("区域巡防·机师与叛甲", 2)
+        self.assertTrue(args, "应当有参数")
+        first = str(args[0]).lower()
+        self.assertNotIn("python", first,
+                         "第 0 个又是解释器 —— run() 会再加一个 -> "
+                         "python.exe -u python.exe -> SyntaxError '\\x90'")
+        self.assertFalse(first.endswith(".exe"), "第 0 个是 exe")
+        self.assertTrue(first.endswith("od_material_farm.py"),
+                        f"第 0 个应该是脚本，实际 {args[0]}")
+
+    def test_judge_counts_today_actions(self):
+        """`今日动作：训练、换装、回收` 要算成 3 件做成的事。"""
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import zzz_daily as D
+        n, notes = D.judge("驱动盘", "今日动作：训练、换装、回收")
+        self.assertEqual(n, 3, f"应该是 3 件，实际 {n} {notes}")
+
+    def test_judge_ignores_failures(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import zzz_daily as D
+        self.assertEqual(D.judge("驱动盘", "今日动作：训练失败、换装跳过")[0], 0)
+        self.assertEqual(D.judge("驱动盘", "今日动作：训练、换装失败")[0], 1)
+
+    def test_judge_no_block_is_zero(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import zzz_daily as D
+        self.assertEqual(D.judge("驱动盘", "（什么也没打）")[0], 0)

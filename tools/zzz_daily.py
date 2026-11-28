@@ -116,6 +116,31 @@ def judge(label: str, out: str) -> tuple[int, list[str]]:
     """从输出里数「实际做成了几件事」。返回 (次数, 说明列表)"""
     total = 0
     notes = []
+
+    # **驱动盘这步要单独判**（真机事故，2026-11-28）。
+    #
+    # `OUTCOME_RULES["驱动盘"]` 只认 `✔ 已调` / `✔ 主词条` ——
+    # 那两条只在**调律**路径上。而实际一轮里做的是
+    # **训练 + 换装**（`zzz_disc_train.py` + `zzz_plan.py --apply`），
+    # 于是 `judge()` 返回 0，工具报「[!] 驱动盘这步没做成事」。
+    #
+    # 真机上那一轮：质量分 **18.5 → 21.0**，4 号位 Lv0 有效1.5 → Lv11 有效3.0
+    # —— 明明做成了，却报「没做成事」。
+    #
+    # 那个假阴性会影响 `zzz_grind` 的收敛判断（`_noprog`），
+    # 让「刷到毕业」的循环永远以为没进展。
+    #
+    # `zzz_disc_daily` 最后会打一行：`今日动作：训练、换装、回收`
+    # —— 那才是通用信号。数里面**不含「失败/跳过」**的项。
+    if label == "驱动盘":
+        import re as _re
+        _m = _re.search(r"今日动作：([^\n]*)", out)
+        if _m:
+            _acts = [x.strip() for x in _re.split(r"[、,]", _m.group(1))
+                     if x.strip() and "失败" not in x and "跳过" not in x]
+            if _acts:
+                total += len(_acts)
+                notes.extend(_acts)
     for rule in OUTCOME_RULES.get(label, []):
         # 三元素：(正则, 描述, 分组号) —— 从「强化 5 次」里取出 5
         if len(rule) == 3:
@@ -325,7 +350,28 @@ def _farm_cmd(dungeon: str, times: int, mission: str = "") -> list[str]:
       而我这轮已经因为这类漂移踩了两次坑：属性表「感电/电击」、芯片副本名。）
     """
     from core.farm_cmd import farm_cmd
-    return farm_cmd(dungeon, times, run=True, mission=mission or "")
+    full = farm_cmd(dungeon, times, run=True, mission=mission or "")
+    # **剥掉解释器**（真机事故，2026-11-28）。
+    #
+    # `farm_cmd` 返回的是**完整命令行** `[python, script, args...]`
+    # —— 因为 `zzz_gap` 那边是直接 `subprocess.run(cmd)`，需要解释器。
+    #
+    # 但这里是给 `run()` 用的，而 `run()` 自己会前置 `[PY, "-u"]`：
+    #
+    #     r = subprocess.run([PY, "-u"] + args, ...)
+    #
+    # 直接把整条命令塞进去就变成：
+    #
+    #     python.exe -u python.exe --patrol 机师与叛甲 ...
+    #                    ^^^^^^^^^^ Python 把 exe 当脚本读
+    #
+    # 报错是 `SyntaxError: Non-UTF-8 code starting with '\x90'`
+    # （0x90 是 exe 的填充字节），而且发生在 **0 秒内**。
+    #
+    # 后果：`zzz_daily --run` 的**刷本这一步从来没成功过** ——
+    # 每次都 0 秒 NG，日志里只有一行被截断的 SyntaxError。
+    # 真机跑一整轮电量和材料全白等。
+    return full[1:]
 
 
 def main() -> int:
@@ -756,6 +802,21 @@ def main() -> int:
                          for x in sl2],
             })
             print(f"\n=== 今日成果 ===")
+            # **说清基线是什么**（真机实测暴露的混淆）。
+            #
+            # 真机那一轮同时打了两块数字：
+            #
+            #     === 本轮变化（全部系统）===
+            #       驱动盘_质量分  18.5 → 21.0        <- 跑前快照 → 跑后
+            #     === 今日成果 ===
+            #       质量分        20.5 → 21.0         <- 今天第一次记录 → 现在
+            #
+            # **两个 18.5 / 20.5 都是真的，但基线不同**，而且原来一个字
+            # 都没解释。用户会以为其中一个算错了。
+            #
+            # 上面那块是「本次跑前 → 跑后」，下面这块是「今天最早一条记录 → 现在」。
+            print(f"  （基线＝今天最早一条记录，不是本次跑前；"
+                  f"本次进程内的变化看上面「本轮变化」）")
             print(f"  有效副词条 {blue0} → {blue2}（{blue2 - blue0:+d}）")
             print(f"  质量分     {total0} → {total2}（{total2 - total0:+.1f}）")
             print(f"  距小毕业 28 还差 {round(28 - total2, 1)}")
