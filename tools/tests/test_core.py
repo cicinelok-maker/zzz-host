@@ -10899,3 +10899,52 @@ class TestCheckConfigSurvivesCorruptMeta(unittest.TestCase):
                              f"读不了却打了 ✔：{bad}（会让人以为文件是好的）")
         finally:
             shutil.move(str(bak), str(meta))
+
+class TestMcpDailyRunGuards(unittest.TestCase):
+    """MCP 的 `zzz_daily_run` 两条硬要求（BUG-161 / BUG-241）。
+
+    ## ① 计划必须是**真计划**（BUG-161）
+
+    原来预览跑的是 `zzz_disc_daily.py` —— 只算**驱动盘那一步**，
+    而 `zzz_daily --run` 会做 **6 类**步骤（音擎/等级/技能/核心技/驱动盘/刷本）。
+    客户端看到的「计划」缺了 5/6，还全都要读一次游戏（约 4 分钟）。
+
+    `zzz_daily.py <agent>`（**不带 `--run`**）才是真计划：
+    覆盖全部 6 步、**0.4 秒、不碰游戏**（BUG-090 实测过）。
+
+    ## ② 计划失败就不许真跑（BUG-241）
+
+    原来 `rc0` 被直接丢掉 —— 游戏没开 / 配置缺失时，计划是一段错误信息，
+    而下面照样 `--run` **花电量和材料**。
+
+    这是 MCP 最危险的一条路：客户端拿到一段「计划」文本，
+    以为看过计划了，传 `confirm=true` —— 而那个「计划」其实是报错。
+    """
+
+    def _src(self):
+        import pathlib
+        return (pathlib.Path(__file__).resolve().parent.parent
+                / "zzz_mcp.py").read_text(encoding="utf-8")
+
+    def test_preview_uses_real_planner(self):
+        src = self._src()
+        i = src.find('if name == "zzz_daily_run":')
+        self.assertGreater(i, 0, "找不到 zzz_daily_run 分支")
+        seg = src[i:i + 3000]
+        self.assertIn('"zzz_daily.py"', seg,
+                      "计划阶段没用 zzz_daily（它才覆盖全部 6 步）")
+        self.assertNotIn('"zzz_disc_daily.py"', seg,
+                         "计划阶段又退回 zzz_disc_daily 了 —— 只覆盖 1/6 步")
+
+    def test_failed_plan_blocks_run(self):
+        src = self._src()
+        i = src.find('if name == "zzz_daily_run":')
+        seg = src[i:i + 4000]
+        self.assertIn("rc0 != 0", seg,
+                      "计划阶段的返回码没检查 —— 计划失败会照样真跑")
+        # 顺序：检查必须在「构造 --run 命令」之前
+        i_guard = seg.find("rc0 != 0")
+        i_run = seg.find('"--run"')
+        self.assertGreater(i_run, 0, "找不到 --run")
+        self.assertLess(i_guard, i_run,
+                        "rc0 检查跑在 --run 后面了 —— 那时已经晚了")

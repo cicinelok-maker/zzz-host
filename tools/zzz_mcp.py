@@ -332,8 +332,15 @@ def call_tool(name: str, args: dict) -> tuple[str, bool]:
         return out.strip() + _tail(rc), rc != 0
 
     if name == "zzz_daily_run":
-        # 读 status 生成计划
-        rc0, out0 = _run([_py(), "-u", str(HERE / "zzz_disc_daily.py"), agent], 2400)
+        # **计划要用真正的总编排出**（BUG-161）。
+        #
+        # 原来这里跑的是 `zzz_disc_daily.py` —— 它只算**驱动盘那一步**，
+        # 而 `zzz_daily --run` 会做 6 类步骤（音擎/等级/技能/核心技/驱动盘/刷本）。
+        # 于是客户端看到的「计划」**缺了 5/6**，还全都要读一次游戏（约 4 分钟）。
+        #
+        # `zzz_daily.py <agent>`（**不带 --run**）才是真计划：
+        # 覆盖全部 6 步、**0.4 秒、不碰游戏**（BUG-090 实测过）。
+        rc0, out0 = _run([_py(), "-u", str(HERE / "zzz_daily.py"), agent], 600)
         # **confirm 严格解析**（BUG-158）。
         #
         # 原来写 `if not args.get("confirm")` —— MCP 客户端可能把布尔值发成
@@ -343,6 +350,18 @@ def call_tool(name: str, args: dict) -> tuple[str, bool]:
         if not _truthy(args.get("confirm")):
             return ("【未执行】这是计划，要真跑请传 confirm=true\n\n"
                     + out0.strip()), False
+        # **计划阶段失败就不许真跑**（BUG-241）。
+        #
+        # 原来 `rc0` 被直接丢掉 —— 游戏没开 / 配置缺失 / 角色认不出时，
+        # 计划是一段错误信息，而下面照样 `--run` 花电量和材料。
+        #
+        # 这是 MCP 最危险的一条路：客户端拿到一段「计划」文本，
+        # 以为看过计划了，传 confirm=true —— 而那个「计划」其实是报错。
+        if rc0 != 0:
+            return (f"【未执行】计划阶段就失败了（exit={rc0}）—— 不会真跑。\n"
+                    f"先修好下面这个问题再传 confirm=true：\n\n"
+                    + out0.strip()), True
+
         cmd = [_py(), "-u", str(HERE / "zzz_daily.py"), agent, "--run"]
         skip = (args.get("skip") or "").strip()
         if skip:
