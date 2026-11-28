@@ -8862,3 +8862,66 @@ class TestConfirmClicksAreVerified(unittest.TestCase):
                       / "audit_patterns.py").read_text(encoding="utf-8"))
         self.assertIn("RULE_BASELINE: dict[str, int] = {}", code,
                       "基线不是空的 —— 是不是又把债务攒回去了")
+
+class TestAuditSelfActuallyChecks(unittest.TestCase):
+    """`audit_self` 不能「一行没跑就打勾」（BUG-048 / BUG-049）。
+
+    ## 原来两层毛病
+
+    **① 提前退出**
+
+        _md_p = BASE / "MAINTENANCE.md"
+        if not _md_p.exists():
+            raise SystemExit(0)
+
+    而 `MAINTENANCE.md` 对发布副本**是正常不存在的**
+    （`publish_github` 把它放进 `IGN_FILES`）。于是干净副本里这个检查
+    **一行没跑就打勾** —— 更要紧的是，**它下面那些不依赖 MAINTENANCE.md
+    的规矩也全被跳过了**（规矩 1「有没有重复职责」就在下面）。
+
+    **② 登记表是挖出来的**
+
+        listed = set(re.findall(r"`([\\w]+\\.py)`", md))
+
+    从 **29 万字节**的维护日志里挖文件名 —— 挖出 104 个，
+    其中 **15 个是幽灵**（`status.py` / `zzz_auto.py` / `od_daily.py` … 早删了）。
+    方向也反了：应该是「实际有的文件，有没有登记」。
+
+    ## 现在
+
+    登记表用 **`tools.json`**（`gen_manifest.py` 从实际文件生成，在发布集里）；
+    `MAINTENANCE.md` 有就补充、没有照跑。只比顶层 `tools/*.py`。
+    """
+
+    def _code(self):
+        import pathlib
+        return _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "audit_self.py").read_text(encoding="utf-8"))
+
+    def test_does_not_exit_early_when_maint_missing(self):
+        code = self._code()
+        self.assertNotIn("raise SystemExit(0)", code,
+                         "又变回「MAINTENANCE.md 不在就整体退出 0」了 —— "
+                         "会把下面所有规矩一起跳过")
+
+    def test_registry_comes_from_tools_json(self):
+        code = self._code()
+        self.assertIn("tools.json", code,
+                      "登记表又去挖 MAINTENANCE.md 了 —— 会挖出幽灵文件名")
+
+    def test_missing_tools_json_fails_loudly(self):
+        code = self._code()
+        i = code.find("tools.json")
+        self.assertGreater(i, -1)
+        seg = code[max(0, i - 200):i + 800]
+        self.assertIn("SystemExit(1)", seg,
+                      "tools.json 缺失时没有明确失败 —— 会静默跳过")
+
+    def test_compares_tools_not_core_libs(self):
+        """`tools.json` 不收录 `core/` 库模块，两边口径要对齐。"""
+        code = self._code()
+        i = code.find("actual = set()")
+        self.assertGreater(i, -1)
+        seg = code[i:i + 400]
+        self.assertNotIn('"core"', seg,
+                         "又把 core/ 库模块算进「工具」了 —— 会全成未登记")

@@ -13,24 +13,61 @@ import enc  # noqa: E402,F401  —— 修控制台编码（BUG-111）
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
 _md_p = BASE / "MAINTENANCE.md"
-if not _md_p.exists():
-    # MAINTENANCE.md 是维护者文档，不随发布包发出去。
-    # 干净副本里没有它是正常的 —— 跳过依赖它的规矩，不算失败。
-    print("=" * 74)
-    print("MAINTENANCE.md 不存在（发布集里没有它，这是正常的）")
-    print("→ 跳过「规矩 5：新文件登记」")
-    print("=" * 74)
-    raise SystemExit(0)
-md = _md_p.read_text(encoding="utf-8")
 
-# 1) 清单里的工具
-listed = set(re.findall(r"`([\w]+\.py)`", md))
+# **登记表以 `tools.json` 为准**（BUG-048 + BUG-049）。
+#
+# 原来有两层毛病：
+#
+# ① `MAINTENANCE.md` 不存在就 `raise SystemExit(0)` —— 而它对发布副本
+#    **是正常不存在的**（`publish_github` 把它放进 `IGN_FILES`）。
+#    于是干净副本里这个检查**一行没跑就打勾**。
+#    更要紧的是：**它下面那些不依赖 MAINTENANCE.md 的规矩也全被跳过了**
+#    （规矩 1「有没有重复职责」就在下面）。
+#
+# ② 登记表是 `re.findall(r"`([\w]+\.py)`", md)` —— 从 **29 万字节**的
+#    维护日志里挖文件名。挖出来 104 个，其中 **15 个是幽灵**
+#    （`status.py` / `zzz_auto.py` / `od_daily.py` / `feishu.py` … 早就删了）。
+#    方向也反了：应该是「实际有的文件，有没有登记」，不是「文档里提过的名字」。
+#
+# 现在：`tools.json` 是 `gen_manifest.py` 从**实际文件**生成的，
+# 而且在发布集里 —— 用它当登记表，两个毛病一起没了。
+_TJ = BASE / "tools.json"
+if not _TJ.exists():
+    print("=" * 70)
+    print("✘ tools.json 不存在 —— 登记表没有来源")
+    print("  它是发布集的一部分，缺了说明仓库不完整。")
+    print("  生成：python tools/gen_manifest.py")
+    print("=" * 70)
+    raise SystemExit(1)
+
+import json as _json  # noqa: E402
+
+_tj = _json.loads(_TJ.read_text(encoding="utf-8"))
+listed = set()
+for _t in (_tj.get("tools") or []):
+    _cmd = (_t.get("cmd") or "")
+    _name = _cmd.rsplit("/", 1)[-1].strip()
+    if _name.endswith(".py"):
+        listed.add(_name)
+
+# MAINTENANCE.md 只用来**补充**（有就多认几个名字，没有也不影响）
+md = ""
+if _md_p.exists():
+    md = _md_p.read_text(encoding="utf-8")
+    listed |= set(re.findall(r"`([\w]+\.py)`", md))
+else:
+    print("（MAINTENANCE.md 不在 —— 登记表只用 tools.json，这不影响检查）")
 
 # 2) 实际文件
+#
+# **只算顶层的 `tools/*.py`** —— `tools.json` 登记的是「工具」，
+# `gen_manifest.py` 不收录 `tools/core/` 下的库模块。
+# 原来这里把 core 也算进来，而登记表（当时的 MAINTENANCE.md）正好提过它们，
+# 所以「碰巧」对得上；换成 tools.json 之后 core 模块立刻全成「未登记」
+# （`atomic.py` / `cost_data.py` / `farm_log.py` / `mission_map.py`）。
+# 两边口径要对齐：**核对的都是「工具」，core 是库不是工具**。
 actual = set()
 for f in (BASE / "tools").glob("*.py"):
-    actual.add(f.name)
-for f in (BASE / "tools" / "core").glob("*.py"):
     actual.add(f.name)
 
 # 3) 审计/自测/脚手架类，本来就不进 canonical 清单
@@ -47,7 +84,7 @@ SKIP = {
 unlisted = sorted(actual - listed - SKIP)
 
 print("=" * 70)
-print("规矩 5：新文件有没有登记进 MAINTENANCE.md 的清单")
+print("规矩 5：新文件有没有登记进 tools.json 的清单")
 print("=" * 70)
 print(f"  实际 {len(actual)} 个文件，清单里列了 {len(listed)} 个")
 print(f"  审计/脚手架类跳过 {len(SKIP)} 个")
