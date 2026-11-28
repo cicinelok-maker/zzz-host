@@ -36,27 +36,12 @@ SKILL_LABEL_DY = -58          # 格子图标中心相对标签
 R_CORE = (950, 180, 1750, 560)
 CORE_LABEL_DY = 0             # 字母本身就在圈中央
 
-# 调律定向分区
-R_RING = (1250, 300, 1800, 750)
-RING_LABEL_DY = 0             # 数字本身就在分区上
+# **`R_RING` 也删了**（BUG-107）：它只被 `tune_ring()` 用，
+# 那个函数同样零调用，一起删掉了。环的坐标在 `core/slots.py`。
 
 
-def find_above(vs, text: str, dy: int, region=(0, 0, 1920, 1080)):
-    """找到文字，返回它上方 dy 像素处的坐标"""
-    hit = vs.find(text, region)
-    if not hit:
-        return None
-    return (hit["cx"], hit["cy"] + dy)
 
 
-def find_all_above(vs, pattern: str, dy: int, region=(0, 0, 1920, 1080)):
-    """按正则找一批文字，返回 [(x, y)]，按 x 排序"""
-    out = []
-    for it in vs.items(region):
-        if re.search(pattern, it["text"]):
-            out.append((it["cx"], it["cy"] + dy))
-    out.sort()
-    return out
 
 
 # 技能格的标准 x（1920x1080 标定），用来把 OCR 读到的格子归位
@@ -108,24 +93,10 @@ def core_nodes(vs) -> dict[str, tuple[int, int]]:
     return out
 
 
-def tune_ring(vs) -> dict[int, tuple[int, int]]:
-    """调律定向的六个分区（数字 1~6 印在分区上）"""
-    vs.frame(force=True)
-    out = {}
-    for it in vs.items(R_RING):
-        t = it["text"].strip()
-        if re.fullmatch(r"[1-6]", t):
-            out[int(t)] = (it["cx"], it["cy"] + RING_LABEL_DY)
-    return out
-
-
-def click_first(ui, candidates, label: str = "") -> bool:
-    """依次尝试候选坐标，点第一个不为 None 的"""
-    inp = ui.inp
-    for c in candidates:
-        if c:
-            inp.click(c[0], c[1], wait=1.5)
-            if label:
-                print(f"  点「{label}」@ {c}")
-            return True
-    return False
+# **这四个函数删掉了**（BUG-107）：
+#     find_above / find_all_above / tune_ring / click_first
+#
+# 实测**零外部调用**。而 `click_first` 还和 `core/click.py` 里的同名函数
+# **意思不一样** —— 有人按名字找过来会用错。
+#
+# 留着死代码的害处不是「占地方」，是**让人以为它是能用的入口**。

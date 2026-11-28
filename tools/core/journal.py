@@ -55,6 +55,12 @@ class Journal:
             # **带上时区**（BUG-248）：只写时分秒的话，
             # 跨时区/跨机器对比日志时没法对齐；夏令时切换那天歧义更大。
             # 用 `astimezone()` 拿本机当前 offset，`%z` 形如 `+0800`。
+            # **记录带 schema 版本**（BUG-108）。
+            #
+            # 不带版本的话，以后加/改字段时读端分不出
+            # 「这是旧格式」还是「这个字段缺失」——
+            # 而 `disc_progress.json` 早就带 `_schema: 2` 了，这里一直没跟。
+            "_schema": 1,
             "ts": datetime.now().strftime("%H:%M:%S.%f")[:-3],
             "tz": datetime.now().astimezone().strftime("%z"),
             "t": round(time.time() - self.t0, 2),
