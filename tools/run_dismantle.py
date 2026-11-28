@@ -42,7 +42,7 @@ def mesh(vs):
 
 
 def main() -> int:
-    ap = _Parser()
+    ap = _Parser(destructive=True)
     from core.game_cfg import DEFAULT_AGENT
     ap.add_argument("agent", nargs="?", default=DEFAULT_AGENT)
     # **必须显式加 --run 才会真拆**（BUG-009）。

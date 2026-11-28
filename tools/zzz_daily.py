@@ -382,7 +382,7 @@ def _farm_cmd(dungeon: str, times: int, mission: str = "") -> list[str]:
 
 
 def main() -> int:
-    ap = _Parser()
+    ap = _Parser(destructive=True)
     ap.add_argument("--from-targets", action="store_true",
                     help="按 targets.json 里的角色列表逐个跑（不用指定角色名）")
     ap.add_argument("--max", type=int, default=0,

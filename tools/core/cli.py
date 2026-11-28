@@ -43,6 +43,22 @@ EXIT_ARGS = 9
 ARGERR_PREFIX = "ARGERR:"
 
 
+#: 会**真的改游戏数据**的工具，`--help` 开头必须写清代价（BUG-221）。
+#:
+#: 实测：`zzz_daily` / `zzz_disc_daily` / `od_material_farm` 这些最重的工具，
+#: `--help` 里**一句都没提**「会花电量/材料」「不可逆」——
+#: 全是「`--run 真跑（默认只出计划）`」这种，**代价一个字没有**。
+#:
+#: 而 `--help` 正是新用户第一眼看的东西。
+DESTRUCTIVE_NOTE = """\
+⚠ 这个工具会**真的改游戏数据**：
+  · 花电量（上限 240，6 分钟回 1 点）
+  · 花材料（部分动作**不可逆**：拆解 / 强化 / 换装覆盖旧盘）
+  · 不加 --run 只出计划，**默认不动手**
+动手之前先看一遍计划。
+"""
+
+
 #: 每个工具 `--help` 末尾都会附上这段（BUG-218）。
 #:
 #: `ZZZ_AGENT` 环境变量是**真的能用**的（`core/state.py` 里
@@ -64,10 +80,21 @@ ENV_EPILOG = """\
 class Parser(argparse.ArgumentParser):
     """参数错误 exit 9 + `--help` 末尾带上环境变量说明。"""
 
-    def __init__(self, *a, **kw):
+    def __init__(self, *a, destructive: bool = False, **kw):
+        """`destructive=True` 时 `--help` 开头多一段代价说明（BUG-221）。
+
+        环境变量那段（BUG-218）**总是**附在末尾 —— 两段是**拼起来**的，
+        不是谁覆盖谁。
+        """
+        if destructive:
+            _d = kw.get("description") or ""
+            kw["description"] = (DESTRUCTIVE_NOTE + ("\n" + _d if _d else "")).rstrip()
         # **不给 epilog 的调用方自动补上**（BUG-218）。
         # 显式传了就不覆盖 —— 有些工具（MCP / publish_github）有自己的说明。
         kw.setdefault("epilog", ENV_EPILOG)
+        # **保留换行**：`DESTRUCTIVE_NOTE` 是多行的，而 argparse 默认的
+        # formatter 会把段落重排成一行 —— `·` 项全挤在一起，读不了。
+        kw.setdefault("formatter_class", argparse.RawDescriptionHelpFormatter)
         super().__init__(*a, **kw)
 
     def error(self, message: str):        # type: ignore[override]

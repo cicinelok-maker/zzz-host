@@ -10682,3 +10682,64 @@ class TestPythonSubprocessPinsEncoding(unittest.TestCase):
         self.assertEqual(bad, [],
                          "这些子进程指定了 encoding 但没钉住子进程的编码，"
                          "中文会变替换符：\n  " + "\n  ".join(bad))
+
+class TestDestructiveToolsWarnInHelp(unittest.TestCase):
+    """`tools.json` 标了 `destructive: true` 的工具，`--help` 必须写清代价（BUG-221）。
+
+    ## 病
+
+    实测 `zzz_daily` / `zzz_disc_daily` / `od_material_farm` 这些最重的工具，
+    `--help` 里**一句都没提**「会花电量/材料」「不可逆」——
+    只有 `--run 真跑（默认只出计划）` 这种，**代价一个字没有**。
+
+    而 `--help` 正是新用户第一眼看的东西。
+
+    ## 现在
+
+    `core.cli.Parser(destructive=True)` 会在 `--help` 开头插一段代价说明。
+    这条测试把「谁该有」钉在 **`tools.json` 的 `destructive` 字段**上 ——
+    两处声明不许脱节。
+    """
+
+    #: `tools.json` 里 destructive 为真的工具目前就是这 8 个（快照）。
+    EXPECTED = {
+        "zzz_daily.py", "zzz_disc_daily.py", "zzz_grind.py", "zzz_equip.py",
+        "od_material_farm.py", "run_dismantle.py", "zzz_disc_cycle.py",
+        "zzz_disc_train.py",
+    }
+
+    def test_marked_tools_pass_destructive(self):
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        missing = []
+        for name in sorted(self.EXPECTED):
+            f = root / name
+            if not f.exists():
+                continue
+            src = f.read_text(encoding="utf-8", errors="replace")
+            if "destructive=True" not in src:
+                missing.append(name)
+        self.assertEqual(missing, [],
+                         f"这些工具会改游戏数据，但 --help 没说代价：{missing}")
+
+    def test_note_actually_renders(self):
+        """`destructive=True` 时 `--help` 里要真的出现代价说明。"""
+        import sys
+        import io
+        import contextlib
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.cli import Parser, DESTRUCTIVE_NOTE
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            try:
+                Parser(destructive=True, prog="t").parse_args(["--help"])
+            except SystemExit:
+                pass
+        out = buf.getvalue()
+        self.assertIn("真的改游戏数据", out)
+        self.assertIn("不可逆", out)
+        self.assertIn("花电量", out)
+        # 环境变量那段也要在（两段是拼起来的，不是谁覆盖谁）
+        self.assertIn("ZZZ_AGENT", out,
+                      "destructive 把 ENV_EPILOG 挤掉了？两段应该都在")

@@ -354,7 +354,7 @@ def dismantle_all_abandoned(ui: Ui, m: Machine, expect: int | None = None,
 
 
 def main() -> int:
-    ap = _Parser()
+    ap = _Parser(destructive=True)
     # **默认角色只有一个真相**：`core.game_cfg.DEFAULT_AGENT`（E16）。
     # 写死作者自己的角色名，朋友的机器上会去操作一个不存在的角色。
     ap.add_argument("agent", nargs="?", default=_DEFAULT_AGENT)

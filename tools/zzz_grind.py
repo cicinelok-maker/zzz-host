@@ -227,7 +227,7 @@ def report_feishu(lines: list[str]) -> None:
 
 def main() -> int:
     log = Journal("grind")
-    ap = _Parser()
+    ap = _Parser(destructive=True)
     ap.add_argument("--force-unknown", action="store_true",
                     help="角色不在库里也继续（按强攻模板判定，可能不准）")
     ap.add_argument("agent")

@@ -113,7 +113,7 @@ def from_gaps() -> list[tuple[str, str, int]]:
 
 
 def main() -> int:
-    ap = _Parser()
+    ap = _Parser(destructive=True)
     ap.add_argument("--training", default="", help="实战模拟室类型名")
     ap.add_argument("--patrol", default="", help="区域巡防副本名")
     ap.add_argument("--challenge", default="", help="专业挑战室名称")

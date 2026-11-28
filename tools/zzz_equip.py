@@ -206,7 +206,7 @@ def do_upgrade(ui: Ui, log: Journal, max_rounds: int = 8) -> str:
 
 
 def main() -> int:
-    ap = _Parser()
+    ap = _Parser(destructive=True)
     sub = ap.add_subparsers(dest="cmd", required=True)
     u = sub.add_parser("upgrade")
     e = sub.add_parser("equip")
