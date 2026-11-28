@@ -75,6 +75,11 @@
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
 | BUG-158 | MCP 的 `confirm` 不校验类型，`"false"` 被当 true | 已修：`zzz_mcp.py:305-312` 用 `_truthy()` 严格解析，注释点名 BUG-158 |
 | BUG-233 | MCP 收到非 object 的 JSON 崩掉整个服务；坏行静默丢弃 | **2026-11-28 修**：`handle()` 开头 `isinstance(msg, dict)` 不成立就回 **-32600**；`json.loads` 失败回 **-32700**。实测 `echo '[]'` 从「Traceback exit 1」变成规范错误响应、`echo 'not json'` 从「静默 exit 0」变成 Parse error，正常 `initialize` 不受影响 |
+| BUG-058 | `--skip` 传中文静默无效 | **已修 + 2026-11-28 对齐退出码**：`zzz_daily.py:444-453` 有 `_VALID_SKIP` 校验（注释点名 BUG-058 —— 「写 `--skip 驱动盘` 也能过，然后 `if "disc" not in skip` 仍为真，**一步都没跳过而且没提示**」）。实测 `--skip 刷本` → 列出 6 个可用英文键。**顺手把 `return 2` 改成 9** —— 参数写错是 9（BUG-220），2 现在只剩「配置缺失」 |
+| BUG-068 | `dungeons` / `_cfg` 未定义，刷本段与回收段之间留下半完成态 | **已修**：`zzz_daily.py` 里 `dungeons` / `_cfg` 在代码中**都不再出现**（只剩历史注释） |
+| BUG-069 | `ENV_EXTRA` 未定义，训练第一步就崩 | **已修，与本会话的 BUG-172 是同一处**：`ENV_EXTRA` 只剩注释（`zzz_disc_train.py:156` + `audit_all.py:46` 都记着「它从来没定义过，已删」） |
+| BUG-076 | `zzz_who --history` 遇 dict 型 progress 永远显示空 | **已修**：`zzz_who.py:353` 明确处理 —— 「`disc_progress.json` 的约定是 list，但历史上/别处写过 dict 形态」 |
+| BUG-082 | 调律成功判定「定向」恒真 | **已修，与本会话的 BUG-234 是同一处**：`zzz_disc_daily` 改用 `zzz_tune` 的退出码；`zzz_tune` 的失败文案也不再复述成功关键词 |
 | BUG-059 | `zzz_plan` 里 `rolls`/`stat_of` 是死函数，还污染 exit_codes | **已修**：`rolls()` / `stat_of()` 只剩注释里（`zzz_plan.py` 有「**`rolls()` 和 `stat_of()` 已删除**（BUG-059）」+ 「rolls() 没 +N 时返回 1，口径B 下重复计数」的教训记载），全仓**零真实调用** |
 | BUG-062 | 陷阱常量：六个区域「只定义不使用」 | **2026-11-28 核实并处理**：全仓精查（跨文件算使用）后真正零使用的**只有 4 个**（不是 6 个）：`zzz_disc_cycle.XY_DISMANTLE_ENTRY` / `XY_ABANDONED`、`zzz_wengine.XY_REC_BTN` / `XY_REC_CLOSE`。其余是**跨文件引用**，我的第一版只看单文件误报了 24 个。这 4 个是**真机量出来的坐标**，删了可惜 —— 所以**留值 + 标「未接线（BUG-062）」**：改它们不会生效，读的人一眼看见 |
 | BUG-087 | 破坏性失败一律 `return 0`（10 处） | **已修，而且很彻底**：全仓 **10 处** `BUG-087` 注释，横跨 8 个文件 —— `zzz_convert` / `zzz_daily`（3 处）/ `zzz_disc_daily` / `zzz_grind` / `zzz_level` / `zzz_skill`（2 处）/ `zzz_wengine`。末尾退出码确认 `return 1` 都在 `return 0` 之前 |

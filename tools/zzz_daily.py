@@ -455,7 +455,7 @@ def main() -> int:
         print(f"  ✘ --skip 里有认不出的键：{sorted(_bad)}")
         print(f"     可用的：{sorted(_VALID_SKIP)}")
         print(f"     （用英文键，不是中文步骤名）")
-        return 2
+        return 9   # 参数写错 = 9（BUG-220），不是「配置缺失」的 2
     if args.skip:
         print(f"  将跳过：{sorted(skip)}")
 
