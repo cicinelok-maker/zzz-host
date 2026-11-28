@@ -221,6 +221,25 @@ def run_from_targets(agents: list[str], run_it: bool, max_n: int = 0) -> int:
     import subprocess
     if max_n > 0:
         agents = agents[:max_n]
+    # **空名单不是成功**（BUG-141）。
+    #
+    # `targets.json` 的 note 原来写「留空 = 只扫描、只报告」——
+    # 而实际是：打印「批量养成：0 个角色」，循环一次不跑，**exit 0**。
+    # 既没扫也没报，却在退出码上说自己成功。
+    #
+    # 现在明确报出来，并给下一步该做什么。
+    if not agents:
+        print("=" * 62)
+        print("✘ targets.json 里没有角色 —— `--from-targets` 不会做任何事")
+        print("=" * 62)
+        print("  要跑批量养成，先在 targets.json 里填上角色名：")
+        print('      {"agents": ["佩洛伊斯", "丽娜"]}')
+        print()
+        print("  还不知道账号上有哪些角色？先扫一次：")
+        print("      python tools/zzz_who.py --scan")
+        print()
+        print("  （想只看某个角色：python tools/zzz_daily.py <角色名>）")
+        return 2
     print("=" * 62)
     print(f"批量养成：{len(agents)} 个角色")
     print("=" * 62)
@@ -427,9 +446,17 @@ def main() -> int:
             print(f"✘ 读不了 targets.json：{e}")
             return 2
         if not agents:
+            # **空名单不是成功**（BUG-141）。
+            #
+            # 原来 `return 0` —— 于是 cron / 批量脚本看到「成功」，
+            # 而实际上**一个角色都没跑**。`targets.json` 的 note
+            # 也写着「留空 = 只扫描、只报告」，实现里既没扫也没报。
             print("✘ targets.json 里的 agents 是空的 —— 没有角色要养")
             print("   填上角色名，例如：{\"agents\": [\"佩洛伊斯\"]}")
-            return 0
+            print()
+            print("   还不知道账号上有哪些角色？先扫一次：")
+            print("       python tools/zzz_who.py --scan")
+            return 2
         return run_from_targets(agents, args.run, getattr(args, "max", 0))
 
     if not args.agent:

@@ -11424,3 +11424,64 @@ class TestAuditToolsCanFail(unittest.TestCase):
         self.assertTrue(INFORMATIONAL_AUDITS, "白名单空了？")
         for k, v in INFORMATIONAL_AUDITS.items():
             self.assertGreater(len(v), 8, f"{k} 的理由太短：{v!r}")
+
+#: **含个人信息 / 本机路径**的文件 —— 必须被 `.gitignore` 排除，且**真的没被 track**。
+#:
+#: `.gitignore` 只对**未跟踪**的文件生效：一个文件在被加进 ignore 之前
+#: 就已经 `git add` 过的话，规则**对它无效**（BUG-141 顺带发现的）。
+PII_FILES = ("targets.json", "paths.json", "config.local.json")
+
+
+class TestPiiFilesAreNotTracked(unittest.TestCase):
+    """这些文件不能被 git 跟踪（BUG-141 顺带发现的）。
+
+    ## 病
+
+    `.gitignore` 里有 `targets.json`，注释还写着「**这是 PII，别提交**」——
+    但 `git ls-files targets.json` **能列出来**：它在规则加上之前就被提交过。
+
+    `.gitignore` **不会**自动 untrack 已跟踪的文件。于是这条规则
+    **形同虚设** —— 用户把自己的角色列表填进去，下次 `git add -A` 就提交了。
+
+    修法是 `git rm --cached targets.json`（文件留在磁盘上，只是不进仓库）。
+
+    ## 这条测试守什么
+
+    `git ls-files` 里不许出现这些文件名。**规则和现实必须一致** ——
+    写一条不会生效的规则比不写更糟：它让人以为已经防住了。
+    """
+
+    def test_not_in_git_index(self):
+        import subprocess
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        if not (root / ".git").exists():
+            self.skipTest("不在 git 仓库里")
+        try:
+            r = subprocess.run(["git", "ls-files"], cwd=str(root),
+                               capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=60)
+        except Exception as e:
+            self.skipTest(f"跑不了 git：{e}")
+        if r.returncode != 0:
+            self.skipTest("git ls-files 失败")
+        tracked = set((r.stdout or "").split())
+        bad = [f for f in PII_FILES if f in tracked]
+        self.assertEqual(bad, [],
+                         f"这些含个人信息的文件**已经被 git 跟踪**了"
+                         f"（`.gitignore` 对它们无效）：{bad}\n"
+                         f"修法：`git rm --cached {' '.join(bad)}`"
+                         f"（文件留在磁盘上，只是不进仓库）")
+
+    def test_they_are_ignored(self):
+        """它们还得真的在 `.gitignore` 里 —— 否则 untrack 之后会被重新加回来。"""
+        import subprocess
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        gi = root / ".gitignore"
+        if not gi.exists():
+            self.skipTest("没有 .gitignore")
+        text = gi.read_text(encoding="utf-8")
+        missing = [f for f in PII_FILES if f not in text]
+        self.assertEqual(missing, [],
+                         f"这些文件不在 .gitignore 里：{missing}")
