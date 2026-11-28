@@ -8760,3 +8760,58 @@ class TestAnchorForbiddenWordsAreInsideRegion(unittest.TestCase):
             if r[3] < 620 and FAR & set(getattr(a, "forbidden", ()) or ()):
                 bad.append(f"{a.name} 区域 y0~{r[3]}，却把 {sorted(FAR)} 当排除词")
         self.assertEqual(bad, [], "\n  ".join(bad))
+
+class TestAuditPatternsRuleDIsNotBlind(unittest.TestCase):
+    """规则 D 不能因为「只看紧接的下一行」而整体失明（BUG-045）。
+
+    ## 原来的病
+
+        nxt = lines[i + 1].split("#")[0]
+        if "inp.click(" not in nxt:
+            continue
+
+    只认「找按钮的**下一行**就是 click」。而实际代码经常是：
+
+        h = vs.find("调律", R)          <- 找
+        if not h:                       <- 判断
+            return False
+        inp.move(h["cx"], h["cy"])      <- 移动（第 3 行）
+        time.sleep(0.3)
+        inp.click(h["cx"], h["cy"])     <- 点击（第 5 行）
+
+    于是这些点击**一次都没进过「有没有验证」的检查** ——
+    规则 D 永远报 0 处，看着很干净。
+
+    ## 现在
+
+    取样窗口 1 行 -> 6 行；验证窗口 4 行 -> 8 行并接受 `vs.text(`/`vs.find(`。
+    修完第一次真正跑出 **23 处**，筛掉假阳性后剩 **10 处真的**，
+    用 `RULE_BASELINE = {"D": 10}` 锁住：**只许减，不许增**。
+    """
+
+    def _code_ap(self):
+        import pathlib
+        return _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "audit_patterns.py").read_text(encoding="utf-8"))
+
+    def test_sampling_window_is_wider_than_one_line(self):
+        code = self._code_ap()
+        self.assertIn("for _k in range(i + 1, min(i + 7, len(lines)))", code,
+                      "取样窗口又回到只看下一行了 —— 规则 D 会再次失明")
+
+    def test_verify_window_accepts_vs_text(self):
+        code = self._code_ap()
+        self.assertIn('"vs.text("', code,
+                      "验证判据不认 vs.text —— 会把「读完屏判结果」误报成没验证")
+        self.assertIn("_click_at + 9", code, "验证窗口又缩回 4 行了")
+
+    def test_has_ratchet_baseline(self):
+        code = self._code_ap()
+        self.assertIn("RULE_BASELINE", code, "没有基线棘轮")
+        self.assertIn("_over", code, "没有「超过基线才失败」的判断")
+
+    def test_issues_counts_hits_not_files(self):
+        """`_issues` 要数命中数，不是「有命中的文件数」。"""
+        code = self._code_ap()
+        self.assertIn("sum(len(h) for key in results", code,
+                      "_issues 又变回「数文件」了 —— 摘要会和上面自相矛盾")
