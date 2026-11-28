@@ -38,8 +38,16 @@ print("① 死代码：定义了但从没被外部调用的函数")
 print("=" * 80)
 dead_total = 0
 for name, text in ALL_TEXT.items():
+    # **豁免要 `continue`，不是 `pass`**（BUG-119）。
+    #
+    # 原来写的是 `pass` —— 那**什么都不做**，于是 `live` / `input` / `vision`
+    # 照常被分析。而这三个正是「薄封装」的重灾区（它们本来就是
+    # 把 Win32 调用包一层的工具层），于是打印出 35 条「疑似死代码」，
+    # 其中 19 条是正常的薄封装。
+    #
+    # **一个不生效的豁免比没有豁免更糟** —— 它让报告看起来「已经考虑过这些文件」。
     if name in ("__init__", "live", "input", "vision"):
-        pass
+        continue
     try:
         tree = ast.parse(text)
     except SyntaxError:
