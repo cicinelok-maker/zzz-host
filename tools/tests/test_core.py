@@ -9263,3 +9263,90 @@ class TestUnknownAgentExitsThree(unittest.TestCase):
                           f"{name} 没校验角色名 —— 会编一张假表")
             self.assertIn("return 3", code,
                           f"{name} 认不出角色时没返回 3")
+
+#: 同名区域常量的**现状快照**（BUG-197，2026-11-28 实测）。
+#:
+#: 6 组「名字相同、值不同」的区域常量。**这些值各自对各自画面是对的** ——
+#: 不是功能 bug，是命名危害：维护者读到两个文件里的 `R_PANEL` 会以为
+#: 指的是同一块屏幕，改错位置。
+#:
+#: 全面改名（`R_DETAIL_RIGHT` / `R_DETAIL_LEFT` / `R_DETAIL_WENGINE` …）
+#: 要逐个**真机验证坐标**，风险大于收益 —— 所以先把现状钉住：
+#: **新出现一组同名不同值就红**，逼后来的人当场决定叫法。
+REGION_COLLISION_SNAPSHOT = {
+    "GRID": 2,
+    "R_BOTTOM": 3,
+    "R_DETAIL": 3,
+    "R_GRID": 2,
+    "R_PANEL": 6,
+    "R_TOP": 3,
+}
+
+
+class TestRegionConstantCollisionsDoNotGrow(unittest.TestCase):
+    """同名区域常量的组数**只许减不许增**（BUG-197）。
+
+    ## 为什么留着不改名
+
+    `R_PANEL` 有 6 种值、`R_DETAIL` 有 3 种 …… 但它们**各自对各自画面是对的**：
+    `zzz_equip` 的「面板」和 `core/anchors` 的「面板」本来就不是同一块区域。
+
+    改成 `R_PANEL_EQUIP` / `R_PANEL_ANCHORS` 之类更清楚，
+    但**每个都要真机验证坐标没搬错**，而坐标错了是「点歪」，测试抓不到。
+
+    所以先钉住：新出现一组就红，让**写代码的人当场决定叫法**，
+    而不是把坑留给下一个读的人。
+    """
+
+    def test_no_new_collisions(self):
+        import re
+        import pathlib
+        from collections import defaultdict
+        root = pathlib.Path(__file__).resolve().parent.parent
+        vals = defaultdict(set)
+        pat = re.compile(
+            r"^([A-Z][A-Z0-9_]*)\s*=\s*\(\s*(\d+)\s*,\s*(\d+)\s*,"
+            r"\s*(\d+)\s*,\s*(\d+)\s*\)")
+        for f in sorted(root.rglob("*.py")):
+            if "_legacy" in str(f) or f.name.startswith("test"):
+                continue
+            for line in f.read_text(encoding="utf-8",
+                                    errors="replace").splitlines():
+                m = pat.match(line.strip())
+                if m:
+                    vals[m.group(1)].add(tuple(int(x) for x in m.groups()[1:]))
+        now = {k: len(v) for k, v in vals.items() if len(v) > 1}
+        grew = {k: (now.get(k, 0), was)
+                for k, was in REGION_COLLISION_SNAPSHOT.items()
+                if now.get(k, 0) > was}
+        new_ones = {k: v for k, v in now.items()
+                    if k not in REGION_COLLISION_SNAPSHOT}
+        self.assertEqual(grew, {}, f"这些常量的同名不同值组数增加了：{grew}")
+        self.assertEqual(new_ones, {},
+                         f"出现了新的同名不同值常量：{new_ones} —— "
+                         f"请换个名字，或更新 REGION_COLLISION_SNAPSHOT 并写清原因")
+
+    def test_snapshot_is_shrinkable(self):
+        """减下来的时候要记得同步快照（否则快照会变成「配额」）。"""
+        import re
+        import pathlib
+        from collections import defaultdict
+        root = pathlib.Path(__file__).resolve().parent.parent
+        vals = defaultdict(set)
+        pat = re.compile(
+            r"^([A-Z][A-Z0-9_]*)\s*=\s*\(\s*(\d+)\s*,\s*(\d+)\s*,"
+            r"\s*(\d+)\s*,\s*(\d+)\s*\)")
+        for f in sorted(root.rglob("*.py")):
+            if "_legacy" in str(f) or f.name.startswith("test"):
+                continue
+            for line in f.read_text(encoding="utf-8",
+                                    errors="replace").splitlines():
+                m = pat.match(line.strip())
+                if m:
+                    vals[m.group(1)].add(tuple(int(x) for x in m.groups()[1:]))
+        now = {k: len(v) for k, v in vals.items() if len(v) > 1}
+        shrunk = {k: (was, now.get(k, 0))
+                  for k, was in REGION_COLLISION_SNAPSHOT.items()
+                  if now.get(k, 0) < was}
+        self.assertEqual(shrunk, {},
+                         f"这些常量已经不再同名不同值了，请把快照改小：{shrunk}")
