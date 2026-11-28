@@ -10222,3 +10222,31 @@ class TestJsonEmitFixedSchema(unittest.TestCase):
             jsonout.emit("t", data={"x": 1})
         self.assertEqual(buf.getvalue(), "",
                          "enabled 默认没关 —— 非 --json 模式会被吐一堆 JSON")
+
+class TestSelftestAuditCoversAllRules(unittest.TestCase):
+    """`selftest_audit` 必须覆盖 `audit_patterns` 的**每一条**规则（BUG-114）。
+
+    ## 为什么
+
+    `selftest_audit` 的作用是回答「扫描器报 0 处，是真干净还是规则坏了」。
+    而它原来只测 **A/B/C**（加上另一个扫描器的旧帧检查）——
+    **D 和 E 没有自测**，规则坏了也只会看到「0 处」，和「真的干净」一模一样。
+
+    ## 现在
+
+    每条规则至少有「应报警」和「不应报警」两个样本。实测 12/12。
+    """
+
+    def test_every_rule_has_a_case(self):
+        import re
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        st = (root / "selftest_audit.py").read_text(encoding="utf-8")
+        # audit_patterns 的规则名
+        ap = (root / "audit_patterns.py").read_text(encoding="utf-8")
+        rules = re.findall(r'\("([A-E])",\s*"', ap)
+        self.assertTrue(rules, "读不到 audit_patterns 的 RULES")
+        missing = [r for r in rules
+                   if f"ap.rule_{r.lower()}" not in st]
+        self.assertEqual(missing, [],
+                         f"这些规则在 selftest_audit 里没有样本：{missing}")

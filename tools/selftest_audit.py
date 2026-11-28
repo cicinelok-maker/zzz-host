@@ -58,6 +58,45 @@ if "代理人专属" in vs.debug_text():
     return True
 '''
 
+# **规则 D（导航点击后不验证）** 的好坏样本（BUG-114）。
+#
+# 规则 D 本身在 2026-11-28 刚改过窗口（BUG-045：取样 1 行 -> 6 行），
+# 而它**一直没有自测** —— 改坏了也只会看到「规则 D：0 处」，
+# 和「真的没有违规」长得一模一样。
+BAD_CLICK = '''
+h = vs.find("装备", (0, 0, 1920, 1080))
+if not h:
+    return False
+inp.click(h["cx"], h["cy"], wait=2.0)
+return True
+'''
+
+GOOD_CLICK = '''
+h = vs.find("装备", (0, 0, 1920, 1080))
+if not h:
+    return False
+inp.click(h["cx"], h["cy"], wait=2.0)
+vs.frame(force=True)
+if "基础" not in vs.text((1000, 950, 1800, 1030)):
+    return False
+return True
+'''
+
+# **规则 E（注入输入但没走 ui.start 权限闸）** 的好坏样本。
+BAD_NOGATE = '''
+vs = Vision()
+inp = Input()
+inp.click(100, 200)
+'''
+
+GOOD_NOGATE = '''
+vs = Vision()
+inp = Input()
+ui = Ui(vs, inp)
+ui.start()
+inp.click(100, 200)
+'''
+
 BAD_STALE = '''
 m.go_to("装备页")
 xy = slot_xy(vs, slot)
@@ -78,6 +117,12 @@ CASES = [
     ("规则C 特征词不报", ap.rule_c, GOOD_TITLE, False),
     ("旧帧 无刷新", asf.scan, BAD_STALE, True),
     ("旧帧 有刷新不报", asf.scan, GOOD_STALE, False),
+    # **D / E 这两条原来没有自测**（BUG-114）——
+    # 规则坏了也只会看到「0 处」，和「真的干净」分不出来。
+    ("规则D 点了不验证", ap.rule_d, BAD_CLICK, True),
+    ("规则D 点完读屏不报", ap.rule_d, GOOD_CLICK, False),
+    ("规则E 注入不走闸", ap.rule_e, BAD_NOGATE, True),
+    ("规则E 走了闸不报", ap.rule_e, GOOD_NOGATE, False),
 ]
 
 print("=" * 66)
