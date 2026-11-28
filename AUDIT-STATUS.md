@@ -75,6 +75,10 @@
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
 | BUG-158 | MCP 的 `confirm` 不校验类型，`"false"` 被当 true | 已修：`zzz_mcp.py:305-312` 用 `_truthy()` 严格解析，注释点名 BUG-158 |
 | BUG-233 | MCP 收到非 object 的 JSON 崩掉整个服务；坏行静默丢弃 | **2026-11-28 修**：`handle()` 开头 `isinstance(msg, dict)` 不成立就回 **-32600**；`json.loads` 失败回 **-32700**。实测 `echo '[]'` 从「Traceback exit 1」变成规范错误响应、`echo 'not json'` 从「静默 exit 0」变成 Parse error，正常 `initialize` 不受影响 |
+| BUG-063 | FLOWS 里用 B 键关面板，与实测矛盾 | **已修**：`core/flows.py` 里 **没有** `key("b")`（实测「B 会打开别的面板」，代码已不再用它关面板） |
+| BUG-065 | `progress.py` 的 `autosave=False` 等于「静默丢弃所有进度」 | **已修**：`Progress.__init__(self, task, autosave: bool = True)` —— 默认是 **True**（原来是 False） |
+| BUG-085 | `read_status` 丢弃退出码，空字典被当成「一切正常」 | **已修**：`zzz_disc_daily.read_status` 的 docstring 直接写着「**返回值可能是『读失败』，不能当成『一切正常』**（BUG-085）」，并列出原来的错法（`ok` 被丢掉） |
+| BUG-093 | `zzz_launch --no-enter/--check` 逃过权限闸 | **不成立（正确行为）**：两个路径**都不注入输入** —— `--check`（L266-288）只读 `game_running()` + 校验分辨率；`--no-enter` 在 `ensure()` 的 `if no_enter: return 0`（L115-116）**先于** `enter_game()` 返回。权限闸的用途是「我马上要开始点了」，不适用于这两条。真正会点的那条（L121 `enter_game`）闸在 L172-180，没漏 |
 | BUG-058 | `--skip` 传中文静默无效 | **已修 + 2026-11-28 对齐退出码**：`zzz_daily.py:444-453` 有 `_VALID_SKIP` 校验（注释点名 BUG-058 —— 「写 `--skip 驱动盘` 也能过，然后 `if "disc" not in skip` 仍为真，**一步都没跳过而且没提示**」）。实测 `--skip 刷本` → 列出 6 个可用英文键。**顺手把 `return 2` 改成 9** —— 参数写错是 9（BUG-220），2 现在只剩「配置缺失」 |
 | BUG-068 | `dungeons` / `_cfg` 未定义，刷本段与回收段之间留下半完成态 | **已修**：`zzz_daily.py` 里 `dungeons` / `_cfg` 在代码中**都不再出现**（只剩历史注释） |
 | BUG-069 | `ENV_EXTRA` 未定义，训练第一步就崩 | **已修，与本会话的 BUG-172 是同一处**：`ENV_EXTRA` 只剩注释（`zzz_disc_train.py:156` + `audit_all.py:46` 都记着「它从来没定义过，已删」） |
