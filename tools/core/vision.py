@@ -159,7 +159,14 @@ class Vision:
         # 「到不了界面」或「游戏卡了」，人跑去查游戏。
         try:
             o = OnnxOcrMatcher()
-            o.init_model()
+            # **`init_model()` 的返回值不能丢**（BUG-033）。
+            #
+            # OneDragon 的 `onnx_ocr_matcher.init_model()` 失败时
+            # **返回 False 而不是抛异常**。原来这里直接往下走 `return o`，
+            # 于是第一次 `ocr()` 抛 `AttributeError`，
+            # 被 `anchors.py` 的 `except Exception: continue` 吞掉，
+            # 一路变成「到不了界面」—— 人跑去查游戏，而问题在模型文件。
+            _ok = o.init_model()
         except Exception as e:
             from core.paths import one_dragon_home as _oh
             print("=" * 62)
@@ -170,6 +177,18 @@ class Vision:
             print("  · 下载的是「源码包」不是「完整包」→ 缺 assets/models/onnx_ocr")
             print("  · 解压时漏了 assets 目录")
             print("  · 杀软删了 .onnx 文件")
+            print()
+            print(f"  当前 OneDragon 目录：{_oh() or '（没找到）'}")
+            print("  验证：python tools/check_config.py")
+            print("=" * 62)
+            raise SystemExit(2) from None
+        if not _ok:
+            from core.paths import one_dragon_home as _oh
+            print("=" * 62)
+            print("✘ OneDragon 的 OCR 模型初始化失败（init_model 返回 False）")
+            print("=" * 62)
+            print("  没抛异常，但模型没加载成功 —— 读不了游戏画面。")
+            print("  常见原因：模型文件缺失 / 被杀软隔离 / 版本和代码不匹配")
             print()
             print(f"  当前 OneDragon 目录：{_oh() or '（没找到）'}")
             print("  验证：python tools/check_config.py")

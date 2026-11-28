@@ -11066,3 +11066,90 @@ class TestGraduationLinesHaveOneSource(unittest.TestCase):
                 and isinstance(n.value, float)]
         self.assertEqual(lits, [],
                          f"GRAD 里有写死的浮点数：{lits}")
+
+class TestOcrFailureIsNotSilent(unittest.TestCase):
+    """OCR 起不来时要**说清原因**，不能变成「到不了界面」（BUG-033）。
+
+    ## 两条失败路径
+
+    **① 抛异常** —— `OnnxOcrMatcher()` / `init_model()` 抛
+    `ONNXRuntimeError` / `FileNotFoundError`。这条早就修了
+    （`raise SystemExit(2) from None` + 六行原因清单）。
+
+    **② 返回 `False`** —— OneDragon 的 `init_model()` 失败时
+    **返回 False 而不抛异常**。这条原来没处理：直接 `return o`，
+    于是第一次 `ocr()` 抛 `AttributeError`，被 `anchors.py` 的
+    `except Exception: continue` 吞掉，一路变成「到不了界面」——
+    人跑去查游戏，而问题在模型文件。
+
+    ## 这条测试守什么
+
+    `init_model()` 的返回值必须被**接住**并判。
+    """
+
+    def test_init_model_return_value_is_checked(self):
+        import ast as _ast
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "core" / "vision.py").read_text(encoding="utf-8")
+        tree = _ast.parse(src)
+        found = False
+        for node in _ast.walk(tree):
+            if not isinstance(node, _ast.Assign):
+                continue
+            v = node.value
+            if (isinstance(v, _ast.Call)
+                    and getattr(v.func, "attr", "") == "init_model"):
+                found = True
+                break
+        self.assertTrue(found,
+                        "`o.init_model()` 的返回值又被丢了 —— "
+                        "它失败时返回 False 不抛异常，丢了就变成「到不了界面」")
+
+    def test_false_result_exits_2(self):
+        """`init_model()` 返回 False 时必须 exit 2（配置缺失）。"""
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "core" / "vision.py").read_text(encoding="utf-8"))
+        self.assertIn("if not _ok", code,
+                      "没有处理 init_model 返回 False 的分支")
+        # 那一支里要有 SystemExit(2)
+        i = code.find("if not _ok")
+        seg = code[i:i + 900]
+        self.assertIn("SystemExit(2)", seg,
+                      "init_model 返回 False 时没 exit 2")
+
+
+class TestTitlePageStuckIsFailure(unittest.TestCase):
+    """`enter_game` 卡在标题页要返 **5**，不能返 0（BUG-038）。
+
+    ## 病
+
+        still = pick(ocr_items(ocr, after), "点击进入游戏")
+        print("12s 后还在标题页" if still else "✔ 已离开标题页")
+        return 0          # ← 无论 still 是什么都返 0
+
+    同一个现象两个码：
+        `enter_game` 卡在标题页 -> exit 0（假装进去了）
+        `enter_loop` 同样场景   -> exit 5（等窗口/条件超时）
+
+    调用方按 `AGENTS.md` 的退出码表判，就会把「卡住」当成「成功」。
+    """
+
+    def test_enter_game_returns_five_when_still(self):
+        import ast as _ast
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "live.py").read_text(encoding="utf-8")
+        tree = _ast.parse(src)
+        fn = None
+        for node in _ast.walk(tree):
+            if isinstance(node, _ast.FunctionDef) and node.name == "enter_game":
+                fn = node
+                break
+        self.assertIsNotNone(fn, "找不到 enter_game")
+        # 函数里必须有一个 case 返回 5
+        fives = [nd for nd in _ast.walk(fn)
+                 if isinstance(nd, _ast.Constant) and nd.value == 5]
+        self.assertTrue(fives,
+                        "enter_game 里没有 return 5 —— 卡在标题页还是返 0")

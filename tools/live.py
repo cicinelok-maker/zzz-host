@@ -299,7 +299,16 @@ def enter_game(win, ocr) -> int:
     Image.fromarray(after[:, :, ::-1]).save(SHOTS / "after_enter.png")
     still = pick(ocr_items(ocr, after), "点击进入游戏")
     print("12s 后还在标题页" if still else "✔ 已离开标题页，进入加载/主界面")
-    return 0
+    # **还在标题页就不是成功**（BUG-038）。
+    #
+    # 原来这里无条件 `return 0` —— 而 `still` 已经算出来了，
+    # 只在 `print` 里用了一下。于是：
+    #     `enter_game`  在标题页卡住 -> exit 0（假装进去了）
+    #     `enter_loop`  同样场景     -> exit 5（等窗口/条件超时）
+    # 同一个现象两个码，调用方按 AGENTS.md 的表判就会读错。
+    #
+    # 5 = 等窗口/条件超时（表里的定义），和 `enter_loop` 对齐。
+    return 5 if still else 0
 
 def enter_loop(win, ocr, tries: int = 4, gap: float = 10.0) -> int:
     """ZZZ 要连点两次进入：第一次加载配置，第二次才真正进。反复点到标题页消失为止。"""
