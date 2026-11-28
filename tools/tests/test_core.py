@@ -11217,3 +11217,57 @@ class TestInstallDocMentionsDeps(unittest.TestCase):
                    if alias.get(p, p).replace("-", "_") not in low]
         self.assertEqual(missing, [],
                          f"requirements.txt 里这些包代码里没用到：{missing}")
+
+class TestNoFeishuInShippedCode(unittest.TestCase):
+    """**飞书是个人通讯工具，不是项目功能**（BUG-193）。
+
+    ## 病
+
+    `zzz_disc_daily.py` 末尾有一段 `run("feishu.py", [...])` 发个人日报。
+    它有两层问题：
+
+    ① `tools/feishu.py` **不在发布集里**（`audit_release.MUST_NOT` 明确列着它）——
+       干净副本上这段永远跑不到，等于**半截功能**
+    ② 就算文件在也**不该缝进来**：发布出去的东西不该知道某个人的 webhook 长什么样
+
+    ## 现在
+
+    养成流程只写 `state/disc_progress.json` ——
+    那是**稳定契约**，比把推送逻辑写死在养成流程里可靠得多。
+    要日报就在外面自己包一层。
+
+    （`tools/feishu.py` 和 `feishu_img.py` 是 gitignore 的本地脚本，
+      不在发布集里，不在本检查范围内。）
+    """
+
+    def test_no_feishu_reference(self):
+        import ast as _ast
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for f in sorted(root.rglob("*.py")):
+            if f.name.startswith("test") or "_legacy" in str(f):
+                continue
+            # **这几类是「本来就该知道飞书存在」的**：
+            #   feishu*.py   本地脚本本身
+            #   audit_*      发布集检查**必须**把 feishu.py 列进 MUST_NOT
+            #   check_*      环境检查要报告「飞书凭证配没配」（可选功能）
+            #   cleanup_/gen_/smoke_/selftest_  工具清单 / 语法检查
+            if f.name.startswith(("feishu", "audit_", "check_", "cleanup_",
+                                  "smoke_", "selftest_", "gen_",
+                                  "publish_")):
+                continue
+            try:
+                tree = _ast.parse(
+                    f.read_text(encoding="utf-8", errors="replace"))
+            except SyntaxError:
+                continue
+            # 只查**字符串常量**（含注释里的不算 —— AST 里没注释）
+            for node in _ast.walk(tree):
+                if (isinstance(node, _ast.Constant)
+                        and isinstance(node.value, str)
+                        and "feishu.py" in node.value.lower()):
+                    bad.append(f"{f.name}:{node.lineno}")
+                    break
+        self.assertEqual(bad, [],
+                         f"项目代码不该引用飞书（它不是项目功能）：{bad}")

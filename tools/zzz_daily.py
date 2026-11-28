@@ -856,15 +856,14 @@ def main() -> int:
             print(f"  有效副词条 {blue0} → {blue2}（{blue2 - blue0:+d}）")
             print(f"  质量分     {total0} → {total2}（{total2 - total0:+.1f}）")
             print(f"  距小毕业 28 还差 {round(28 - total2, 1)}")
-            # 汇报飞书
-            import subprocess as _sp
-            _msg = (f"【{args.agent} 每日养成】\n"
-                    f"有效副词条 {blue0} → {blue2}（{blue2 - blue0:+d}）\n"
-                    f"质量分 {total0} → {total2}（{total2 - total0:+.1f}）\n"
-                    f"距小毕业 28 还差 {round(28 - total2, 1)}")
-            if (HERE / "feishu.py").exists():
-                _sp.run([str(PY), "-u", str(HERE / "feishu.py"), "send", _msg],
-                        cwd=str(BASE), capture_output=True, timeout=90)
+            # **不在这里发飞书**（BUG-193）。
+            #
+            # 飞书是**个人通讯工具，不是项目功能**；`tools/feishu.py`
+            # 也不在发布集里（`audit_release.MUST_NOT` 列着它）——
+            # 干净副本上这段永远跑不到，等于半截功能。
+            #
+            # 要看今天涨了多少就 `python tools/zzz_who.py <角色> --history`，
+            # 读的是 `state/disc_progress.json`，稳定契约。
         except Exception as e:
             print(f"  （记账/汇报跳过：{e}）")
 

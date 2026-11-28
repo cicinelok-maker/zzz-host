@@ -211,19 +211,14 @@ def fill_gaps(gaps: list[str], log) -> None:
             print(f"    补齐异常：{e}")
 
 
-def report_feishu(lines: list[str]) -> None:
-    """把这一轮的结果发飞书。失败不影响主流程。"""
-    import subprocess
-    import os
-    PY = sys.executable
-    try:
-        if not (HERE / "feishu.py").exists():
-            return
-        subprocess.run([PY, "-u", str(HERE / "feishu.py"), "send", "\n".join(lines)],
-                       cwd=str(BASE), capture_output=True, timeout=60)
-    except Exception:
-        pass
-
+# **飞书汇报删掉了**（BUG-193）。
+#
+# `tools/feishu.py` 不在发布集里（`audit_release.MUST_NOT` 列着它），
+# 而且飞书是**个人通讯工具，不是项目功能** ——
+# 发布出去的东西不该知道某个人的 webhook 长什么样。
+#
+# 要日报就在外面自己包一层：读 `state/disc_progress.json` /
+# 这个工具自己的输出。那是稳定契约。
 
 def main() -> int:
     log = Journal("grind")
@@ -320,16 +315,14 @@ def main() -> int:
         total = st.get("total", 0)
         print(f"  当前 {total} 条（起点 {base_total}）")
 
-        # 每轮自动汇报（发飞书，失败不影响主流程）
-        try:
-            report_feishu([
-                f"【养成轮次 {i}】{args.agent}",
-                f"做成 {made} 个步骤，当前 {total} 条（起点 {base_total}，目标 {args.target}）",
-                f"电量 {n_charge}",
-                f"{'★ 已达成目标' if total >= args.target else '未达成，继续'}",
-            ])
-        except Exception:
-            pass
+        # **每轮不在这里发飞书**（BUG-193）。
+        #
+        # 飞书是个人通讯工具，不是项目功能；而且 `tools/feishu.py`
+        # 不在发布集里（`audit_release.MUST_NOT` 列着它）——
+        # 干净副本上这段永远跑不到，等于半截功能。
+        #
+        # 要看轮次进展就 `python tools/zzz_who.py <角色> --history`，
+        # 那读的是 `state/disc_progress.json`，稳定契约。
 
         if total >= args.target:
             print(f"\n✔ 达成目标：{total} ≥ {args.target}")
