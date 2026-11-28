@@ -29,7 +29,27 @@ class Journal:
 
     # ---------- 记录 ----------
     def log(self, step: str, action: str, *, ok: bool = True,
-            ms: float = 0.0, detail: str = "", shot=None) -> dict:
+            ms: float | None = None, detail: str = "", shot=None) -> dict:
+        """记一条。`ms` 不传就**自动按「距上一条的间隔」算**（BUG-102）。
+
+        ## 病
+
+        `ms` 原来默认 0.0，而**全仓没有任何调用者传它**（实测两处
+        `ms =` 都是同名局部变量，和这里无关）。于是 `summary()` 的
+        「最慢 5 步」永远是 0ms —— 那一节**看起来有内容，实际全是零**。
+
+        ## 现在
+
+        不传就取 `now - 上一条的 now`：那正是「这一步花了多久」。
+        调用方一行都不用改，而「最慢 5 步」真的能指出慢在哪。
+
+        想精确计时可以显式传 `ms=`（比如包了 `time.perf_counter()` 的地方）。
+        """
+        _now = time.time()
+        if ms is None:
+            _prev = getattr(self, "_last_t", None)
+            ms = 0.0 if _prev is None else (_now - _prev) * 1000.0
+        self._last_t = _now
         rec = {
             "ts": datetime.now().strftime("%H:%M:%S.%f")[:-3],
             "t": round(time.time() - self.t0, 2),

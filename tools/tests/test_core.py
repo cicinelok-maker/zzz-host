@@ -10573,3 +10573,46 @@ class TestCliDialectsDoNotGrow(unittest.TestCase):
                          f"这些开关跑到新的工具里了：{grew}\n"
                          f"要么换个名字，要么写进 AGENTS.md 的语义表 "
                          f"并更新 CLI_DIALECTS")
+
+class TestJournalMeasuresTime(unittest.TestCase):
+    """`journal.log()` 要**自己算这一步花了多久**（BUG-102）。
+
+    ## 病
+
+    `ms` 参数默认 0.0，而**全仓没有任何调用者传它**
+    （实测两处 `ms =` 都是同名局部变量，和这里无关）。
+    于是 `summary()` 的「最慢 5 步」**永远是 0ms** ——
+    那一节看起来有内容，实际全是零，等于没有。
+
+    ## 现在
+
+    不传就取 `now - 上一条的 now`，那正是「这一步花了多久」。
+    **调用方一行都不用改。**
+    """
+
+    def test_ms_measured_between_records(self):
+        import sys
+        import time
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.journal import Journal
+        j = Journal("t")
+        j.log("A", "快")
+        time.sleep(0.05)
+        j.log("B", "慢")
+        ms = [r["ms"] for r in j.records]
+        self.assertEqual(ms[0], 0.0, "第一条没有「上一条」，应该是 0")
+        self.assertGreater(ms[1], 20,
+                           f"第二条至少该记到 30ms 左右，实际 {ms[1]}")
+        self.assertNotEqual(ms, [0.0, 0.0],
+                            "ms 又全是 0 了 —— 「最慢 5 步」会变成摆设")
+
+    def test_explicit_ms_still_wins(self):
+        """显式传 `ms=` 时不许被自动值覆盖。"""
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.journal import Journal
+        j = Journal("t")
+        rec = j.log("A", "手计时", ms=123.4)
+        self.assertEqual(rec["ms"], 123.4)
