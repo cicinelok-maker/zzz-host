@@ -29,7 +29,20 @@ print("=" * 78)
 print("哪些界面做了滚动")
 print("=" * 78)
 
-files = list(T.glob("*.py")) + list(C.glob("*.py"))
+# **把自己和其它审计脚本排除掉**（BUG-112）。
+#
+# 原来这里不过滤，于是 `audit_scroll.py` **扫到自己**：
+# 它正文里写着 `if "wheel(" in l` 这种字符串，而第 59-62 行按
+# `"wheel(" in l` 找「真正的 wheel 调用点」—— **自己的检查代码被当成一次调用**。
+#
+# 后果是「哪些界面做了滚动」那一节**永远有假阳性**，
+# 而假阳性会让真正该报的漏掉（你以为那是自己那行）。
+#
+# `audit_patterns.py:43` 早就是这么排除的（`startswith(("audit_", "_", "selftest_"))`），
+# 这个脚本漏了。
+_CHK = ("audit_", "_", "selftest_", "selfcheck")
+files = [f for f in (list(T.glob("*.py")) + list(C.glob("*.py")))
+         if not f.name.startswith(_CHK)]
 for label, anchor in SCREENS.items():
     users = []
     for f in files:
