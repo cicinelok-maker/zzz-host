@@ -75,6 +75,9 @@
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
 | BUG-158 | MCP 的 `confirm` 不校验类型，`"false"` 被当 true | 已修：`zzz_mcp.py:305-312` 用 `_truthy()` 严格解析，注释点名 BUG-158 |
 | BUG-233 | MCP 收到非 object 的 JSON 崩掉整个服务；坏行静默丢弃 | **2026-11-28 修**：`handle()` 开头 `isinstance(msg, dict)` 不成立就回 **-32600**；`json.loads` 失败回 **-32700**。实测 `echo '[]'` 从「Traceback exit 1」变成规范错误响应、`echo 'not json'` 从「静默 exit 0」变成 Parse error，正常 `initialize` 不受影响 |
+| BUG-159 | MCP 的 stdout 没设 UTF-8，Windows 管道下 `_send` 中文直接崩 | 已修（间接）：`zzz_mcp.py` 有 `from core.paths import ...`，而 `core/__init__.py:37` 调 `_fix_console_encoding()`（reconfigure 成 utf-8 + errors=replace）。实测 `PYTHONIOENCODING=gbk` 下发 `tools/list`（响应含中文描述）**exit 0 正常** |
+| BUG-160 | MCP 把 0~8 退出码压成 `rc!=0`，`6「叫人来」`的语义在边界消失 | **2026-11-28 修**：MCP 返回值只有「文本 + 布尔」，0~9 的语义一到边界就没了 —— 客户端分不出「需要人登录」和「一般失败」（前者重试一百次没用，后者重试常过）。加 `_EXIT_MEANING`（11 个码）+ `_tail(rc)`，把**退出码的含义写进返回文本**（文本是 MCP 唯一的富通道），3 个返回点都带上 |
+| BUG-222 | 「预览」路径写文件，而且写的是下游要读的那个文件 | 已修/未复现：扫了所有 `if args.(dry\|preview\|plan)` 分支往后 12 行，**没有一处**写文件 |
 | BUG-212 | `zzz_tune --dry` 是假预览：先改音轨和定向，再判断 dry | **2026-11-28 修**：`--dry` 原来在 `main()` **最后** —— `set_track()` 改了音轨、`set_directed()` 改了定向，然后才 `if args.dry: print("只设音轨/定向，不调律")`。名字叫 dry，行为不是。现在挪到 `Vision()/Input()/Ui()` **之前**：不加载 OCR、不抢前台、不点按钮，纯读参数打印计划。实测 `--dry` **0.42 秒、0 行 OCR** |
 | BUG-223 | `--offline` 不阻断 `--run`：用过期数据真跑 | **2026-11-28 修**：`--offline` 的契约是「只读缓存，数据可能过期」，`--run` 是「真的动游戏」。合在一起 = **拿过期输入做不可逆的事**。原来 `if not args.run: return 0` 之后直接进真跑，一眼都不看 `OFFLINE`。现在两个一起用 **exit 9**（参数组合写错，不是配置缺失）并给出两条正确用法。实测 `--offline --run` → 9，`--offline` 单独 → 0 |
 | BUG-188 | README / INSTALL 都说「14 个角色」，实际 64 | **2026-11-28 顺带修一处同类**：`gen_tools_doc.py` 硬编码的「自动判断下一步 → `zzz_next.py`」指的是**已归档**的工具（`_legacy/zzz_next.py`）。本地测试绿是因为 `have` 集合含 `_legacy`，而**发布集不含** —— 只有 `audit_ship` 在干净副本里跑才暴露。改成指向 `zzz_daily` 计划模式，重新生成 `TOOLS.md` |

@@ -10043,3 +10043,55 @@ class TestDryAndOfflineAreHonest(unittest.TestCase):
         self.assertGreater(i_real, -1, "找不到「计划/真跑」的分界")
         self.assertGreater(i_real, i_guard,
                            "互斥检查排在「计划/真跑」分界后面了 —— 等于没拦住")
+
+class TestMcpPreservesExitCodeMeaning(unittest.TestCase):
+    """MCP 要把退出码的**含义**带进文本（BUG-160）。
+
+    ## 病
+
+    MCP 的返回值只有「文本 + 一个布尔」。而 `zzz_*` 那套 0~9 的语义
+    一到边界就被压成 `rc != 0`：
+
+        rc, out = _run(...)
+        return out.strip(), rc != 0      <- 退出码没了
+
+    客户端于是**分不出**「需要人登录」和「一般失败」——
+    而这两者的正确反应完全相反：前者**叫人来**（重试一百次没用），
+    后者重试一次常常就过。
+
+    ## 现在
+
+    `_EXIT_MEANING`（11 个码）+ `_tail(rc)` 把含义写进返回文本。
+    文本是 MCP 唯一的富通道 —— 不用它就只能丢信息。
+    """
+
+    def _mod(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import importlib
+        return importlib.import_module("zzz_mcp")
+
+    def test_exit_6_says_call_a_human(self):
+        m = self._mod()
+        tail = m._tail(6)
+        self.assertIn("exit=6", tail)
+        self.assertIn("人工登录", tail)
+        self.assertIn("不要重试", tail, "6 的正确反应是「别重试」，必须写明")
+
+    def test_unknown_code_still_shows_number(self):
+        m = self._mod()
+        tail = m._tail(42)
+        self.assertIn("exit=42", tail, "未知码也要把数字带出去")
+
+    def test_return_sites_use_tail(self):
+        """三个返回点都要带上 `_tail`，不能只在入口工具改。"""
+        import pathlib
+        import re
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_mcp.py").read_text(encoding="utf-8"))
+        bare = re.findall(r"return out\.strip\(\), rc != 0", code)
+        self.assertEqual(bare, [],
+                         "还有 `return out.strip(), rc != 0` —— 退出码被丢掉了")
+        self.assertGreaterEqual(code.count("_tail(rc)"), 3,
+                                "带的返回点不够（应该 3 个）")

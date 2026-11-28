@@ -240,6 +240,38 @@ def _read_state(name: str) -> dict | list | None:
         return None
 
 
+#: **退出码的含义**（BUG-160）。
+#:
+#: MCP 的返回值只有「文本 + 一个布尔」，所以 `zzz_*` 那套 0~9 的语义
+#: 一到边界就被压成 `rc != 0` —— 客户端**分不出**「需要人登录」和「一般失败」。
+#:
+#: 而这套语义是真的有用：`6 需要人工登录` 的正确处理是**叫人来**，
+#: 重试一百次也没用；`1 一般失败` 重试一次常常就过。
+#:
+#: 所以把退出码的**含义**写进返回文本 —— 文本是 MCP 唯一的富通道。
+_EXIT_MEANING = {
+    0: "成功",
+    1: "一般失败",
+    2: "配置缺失",
+    3: "选不中角色",
+    4: "到不了目标界面",
+    5: "等窗口/条件超时（游戏没开也走这个）",
+    6: "**需要人工登录 —— 不要重试，叫人**",
+    7: "等进入游戏超时",
+    8: "读不到数据",
+    9: "参数写错",
+    124: "超时（已连带子进程一起终止）",
+}
+
+
+def _tail(rc: int) -> str:
+    """给结果文本加一行退出码释义。客户端可以按需忽略。"""
+    m = _EXIT_MEANING.get(rc)
+    if m is None:
+        return f"\n（exit={rc}）"
+    return f"\n（exit={rc} {m}）"
+
+
 def call_tool(name: str, args: dict) -> tuple[str, bool]:
     """执行一个工具，返回 (文本结果, 是否出错)。"""
     # 角色名必须能解析，不能静默当默认角色 ——
@@ -263,19 +295,19 @@ def call_tool(name: str, args: dict) -> tuple[str, bool]:
 
     if name == "zzz_environment":
         rc, out = _run([_py(), "-u", str(HERE / "check_config.py")], 300)
-        return out.strip(), rc != 0
+        return out.strip() + _tail(rc), rc != 0
 
     if name == "zzz_launch":
         t = int(args.get("timeout_s") or 180)
         rc, out = _run([_py(), "-u", str(HERE / "zzz_launch.py"),
                         "--timeout", str(t)], t + 120)
-        return out.strip(), rc != 0
+        return out.strip() + _tail(rc), rc != 0
 
     if name == "zzz_read_status":
         rc, out = _run([_py(), "-u", str(HERE / "zzz_status.py"),
                         agent, "--json"], 2400)
         if rc != 0:
-            return out.strip(), True
+            return out.strip() + _tail(rc), True
         st = _read_state(f"status_{agent}.json")
         if st:
             return json.dumps(st, ensure_ascii=False, indent=1), False
@@ -288,16 +320,16 @@ def call_tool(name: str, args: dict) -> tuple[str, bool]:
         for line in reversed(out.strip().splitlines()):
             line = line.strip()
             if line.startswith('{"ok"'):
-                return line, rc != 0
-        return out.strip(), rc != 0
+                return line + _tail(rc), rc != 0
+        return out.strip() + _tail(rc), rc != 0
 
     if name == "zzz_plan":
         rc, out = _run([_py(), "-u", str(HERE / "zzz_plan.py"), agent], 2400)
-        return out.strip(), rc != 0
+        return out.strip() + _tail(rc), rc != 0
 
     if name == "zzz_daily_plan":
         rc, out = _run([_py(), "-u", str(HERE / "zzz_disc_daily.py"), agent], 2400)
-        return out.strip(), rc != 0
+        return out.strip() + _tail(rc), rc != 0
 
     if name == "zzz_daily_run":
         # 读 status 生成计划
@@ -316,11 +348,11 @@ def call_tool(name: str, args: dict) -> tuple[str, bool]:
         if skip:
             cmd += ["--skip", skip]
         rc, out = _run(cmd, 7200)
-        return out.strip(), rc != 0
+        return out.strip() + _tail(rc), rc != 0
 
     if name == "zzz_scan_roster":
         rc, out = _run([_py(), "-u", str(HERE / "zzz_who.py"), "--scan"], 1800)
-        return out.strip(), rc != 0
+        return out.strip() + _tail(rc), rc != 0
 
     if name == "zzz_list_agents":
         p = HERE / "disc_meta.json"
