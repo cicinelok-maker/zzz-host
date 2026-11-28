@@ -59,6 +59,9 @@
 | BUG-247 | `od_material_farm` 清空用户计划 | RT-07：`--plan-only` 不写配置 |
 | BUG-255 | `zzz_status` 把 `disc_color.report` 连调两次 | E14（同 BUG-077） |
 | BUG-146 | `zzz_skill_target` 读「岗位」（7/64 才有） | 已修：`zzz_skill_target.py:89` 改成「先看岗位，没有就用定位」——**64/64 都有定位** |
+| BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
+| BUG-158 | MCP 的 `confirm` 不校验类型，`"false"` 被当 true | 已修：`zzz_mcp.py:305-312` 用 `_truthy()` 严格解析，注释点名 BUG-158 |
+| BUG-233 | MCP 收到非 object 的 JSON 崩掉整个服务；坏行静默丢弃 | **2026-11-28 修**：`handle()` 开头 `isinstance(msg, dict)` 不成立就回 **-32600**；`json.loads` 失败回 **-32700**。实测 `echo '[]'` 从「Traceback exit 1」变成规范错误响应、`echo 'not json'` 从「静默 exit 0」变成 Parse error，正常 `initialize` 不受影响 |
 | BUG-111 | 14/17 个自检脚本在 GBK 控制台崩成 exit 1 | 已修：`tools/enc.py` 就是为它写的（`import enc` 即生效）。**2026-11-28 补齐最后 3 个**：`run_tests.py` / `audit_generic.py` / `gen_tools_doc.py` —— 其中 `run_tests` 有 6 行 `✔/✘` 却没修编码，**在默认控制台上连「✔ 全部通过」都会崩**，是八项自检里的假红。现在 **71/71 全覆盖**；实测 `PYTHONIOENCODING=gbk` 下 `run_tests` exit 0 |
 | BUG-144 | `zzz_cost` 把累计芯片表当增量求和，放大 6.14 倍 | 已修：`zzz_cost.py:132-138` 用 `SKILL_CHIP[cur]` 逐项取，不累加（注释写了「正好 6.1 倍」） |
 | BUG-145 | `zzz_cost` 三级数据源优先级全违约，60 级按 1 级算 | 已修：`read_levels()` 先读 `status_*.json` 的 `char_level`，再退 `agent_elements.json`，都读不到标 **-1（未知）** 而不是 1。实测 60 级角色 `认证章 0`（原来 74）、总电量 `3200`（原来 17510） |

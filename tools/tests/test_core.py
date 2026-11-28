@@ -9059,3 +9059,54 @@ class TestEveryToolFixesConsoleEncoding(unittest.TestCase):
             missing.append(f.name)
         self.assertEqual(missing, [],
                          f"这些工具没修控制台编码，GBK 控制台下会崩：{missing}")
+
+class TestMcpRejectsBadInput(unittest.TestCase):
+    """MCP 收到非对象 / 坏 JSON 要回规范错误，不能崩也不能装死（BUG-233）。
+
+    ## 原来
+
+        def handle(msg: dict):
+            method = msg.get("method")     # msg 是 [] -> AttributeError
+        ...
+        except json.JSONDecodeError:
+            continue                       # 坏行静默丢，客户端永久等待
+
+    实测：
+
+        echo '[]'        | python tools/zzz_mcp.py   -> Traceback，exit=1
+        echo 'not json'  | python tools/zzz_mcp.py   -> 静默，exit=0
+
+    两种都让客户端得不到任何回应 —— 前者连接断，后者永远等。
+
+    ## 现在（JSON-RPC 2.0）
+
+    · 不是对象 -> `-32600 Invalid Request`
+    · JSON 解析失败 -> `-32700 Parse error`
+    """
+
+    def _src(self):
+        import pathlib
+        return _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_mcp.py").read_text(encoding="utf-8"))
+
+    def test_handle_checks_isinstance(self):
+        code = self._src()
+        i = code.find("def handle(")
+        self.assertGreater(i, -1)
+        seg = code[i:i + 900]
+        self.assertIn("isinstance(msg, dict)", seg,
+                      "handle 又直接 msg.get(...) 了 —— 收到 [] 会崩")
+
+    def test_bad_json_sends_parse_error(self):
+        code = self._src()
+        i = code.find("except json.JSONDecodeError")
+        self.assertGreater(i, -1)
+        seg = code[i:i + 500]
+        self.assertIn("-32700", seg,
+                      "坏 JSON 又静默 continue 了 —— 客户端会永久等待")
+        self.assertNotIn("continue", seg.split("-32700")[0],
+                         "解析失败还是直接 continue")
+
+    def test_invalid_request_code(self):
+        code = self._src()
+        self.assertIn("-32600", code, "没有 Invalid Request 错误码")

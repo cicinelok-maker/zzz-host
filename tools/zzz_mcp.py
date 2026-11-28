@@ -355,7 +355,26 @@ def _err(id_, code: int, message: str) -> None:
            "error": {"code": code, "message": message}})
 
 
-def handle(msg: dict) -> None:
+def handle(msg) -> None:
+    """处理一条 JSON-RPC 消息。
+
+    ## **不是 dict 就回 -32600，别崩**（BUG-233）
+
+    原来签名是 `handle(msg: dict)` 且直接 `msg.get("method")` ——
+    而 JSON-RPC 的**批量请求**是数组，客户端也可能发 `[]` 或 `"str"`。
+    实测：
+
+        echo '[]' | python tools/zzz_mcp.py     -> AttributeError，exit=1
+
+    整个服务进程崩掉，客户端只看到连接断开。
+
+    现在按 JSON-RPC 2.0 规范回 `-32600 Invalid Request`。
+    """
+    if not isinstance(msg, dict):
+        # 数组是合法的「批量请求」，但本服务不实现批量 ——
+        # 按规范回 Invalid Request，让客户端知道，而不是崩。
+        _err(None, -32600, "Invalid Request: 期望 JSON 对象（本服务不支持批量）")
+        return
     method = msg.get("method")
     id_ = msg.get("id")
     params = msg.get("params") or {}
@@ -407,7 +426,15 @@ def main() -> int:
             continue
         try:
             msg = json.loads(line)
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as e:
+            # **坏行要回 -32700，不能静默丢**（BUG-233）。
+            #
+            # 原来 `continue` —— 客户端发来一行解析不了的东西，
+            # 服务端一声不吭，**客户端永久等待**（以为还在处理）。
+            # 实测 `echo 'not json' | python tools/zzz_mcp.py` 静默 exit 0。
+            #
+            # JSON-RPC 2.0：解析失败回 `-32700 Parse error`，id 用 null。
+            _err(None, -32700, f"Parse error: {e.msg if hasattr(e, 'msg') else e}")
             continue
         handle(msg)
     return 0
