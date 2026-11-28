@@ -352,7 +352,7 @@ def do_tune(ui: Ui, times: int = 10) -> tuple[bool, str, int]:
 
 
 def main() -> int:
-    ap = _Parser()
+    ap = _Parser(destructive=True)    # **会改游戏数据**（BUG-206）：调律（花母盘）
     ap.add_argument("set_name")
     ap.add_argument("--times", type=int, default=10, choices=[1, 10])
     ap.add_argument("--slot", type=int, default=0, help="定向分区 1-6，0 表示不指定")

@@ -146,7 +146,20 @@ od_material_farm   刷本（消耗电量）
 run_dismantle      拆解已弃置驱动盘 ← **不可逆，必须先看清数量**
 zzz_disc_cycle     升级+判定+标记弃置+拆解（-recycle 时不可逆）
 zzz_disc_train     驱动盘训练（真花材料升级，不可逆）
+zzz_convert        材料转化（消耗低阶材料，不可逆）
+zzz_core           核心技升级（花认证章）
+zzz_level          角色升级（花调查员记录/认证章）
+zzz_skill          技能升级（花认证章）
+zzz_skill_target   设特训目标（改游戏状态）
+zzz_tune           调律（花母盘）
+zzz_wengine        音擎强化（花蓄电池/丁尼）
 ```
+
+**这份名单原来少 7 个**（BUG-206）—— `zzz_convert` / `zzz_core` / `zzz_level` /
+`zzz_skill` / `zzz_skill_target` / `zzz_tune` / `zzz_wengine` 都会花材料，
+但 `tools.json` 和这里都没写。**现在两边都由源码派生**：
+工具里写 `_Parser(destructive=True)`，`gen_manifest` 读它，
+`--help` 也会打警告。**别只看这份名单 —— 以 `tools.json` 的 `destructive` 为准。**
 
 **拆解类没有「撤销」。** `run_dismantle` 不加 `--run` 只统计会拆多少张；
 `zzz_disc_cycle --recycle` 拆前有两道闸（比例 + 数量），任一不过就中止。

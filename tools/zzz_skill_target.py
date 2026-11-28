@@ -74,7 +74,7 @@ def cur_levels(agent: str, st: dict) -> dict[str, int]:
 
 
 def main() -> int:
-    ap = _Parser()
+    ap = _Parser(destructive=True)    # **会改游戏数据**（BUG-206）：设特训目标（改游戏状态）
     ap.add_argument("agent", nargs="?")
     ap.add_argument("--all", action="store_true")
     args = ap.parse_args()

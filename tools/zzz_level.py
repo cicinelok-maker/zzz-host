@@ -370,7 +370,7 @@ def cmd_roster(ui: Ui, m: Machine) -> int:
 
 
 def main() -> int:
-    ap = _Parser()
+    ap = _Parser(destructive=True)    # **会改游戏数据**（BUG-206）：角色升级（花调查员记录 / 认证章）
     sub = ap.add_subparsers(dest="cmd", required=True)
     p1 = sub.add_parser("read"); p1.add_argument("--agent", required=True)
     p2 = sub.add_parser("up")

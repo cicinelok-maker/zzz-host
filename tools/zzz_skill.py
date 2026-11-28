@@ -205,7 +205,7 @@ def judge(pairs: list[tuple[int, int]]) -> tuple[bool, str]:
 
 
 def main() -> int:
-    ap = _Parser()
+    ap = _Parser(destructive=True)    # **会改游戏数据**（BUG-206）：技能升级（花认证章）
     sub = ap.add_subparsers(dest="cmd", required=True)
     for c in ("check", "upgrade"):
         p = sub.add_parser(c)

@@ -293,7 +293,19 @@ def scan_tool(p: pathlib.Path) -> dict | None:
         "outputs": meta.get("outputs", []),
         "requires": meta.get("requires", []),
         "idempotent": meta.get("idempotent", True),
-        "destructive": meta.get("destructive", False),
+        # **源码自声明 > META 手填**（BUG-206）。
+        #
+        # 原来只看 `META.get("destructive")` —— 而 META 是手填的，
+        # 实测 **7 个会改游戏数据的工具根本没登记**
+        # （`zzz_convert` / `zzz_core` / `zzz_level` / `zzz_skill` /
+        #  `zzz_skill_target` / `zzz_tune` / `zzz_wengine`），
+        # 于是 `tools.json` 说它们「无害」，任何按 manifest 判断
+        # 「这个能不能直接跑」的调用方都会照做 —— 而它们会花材料。
+        #
+        # 现在工具**自己在源码里声明**（`_Parser(destructive=True)`），
+        # 那条声明同时让 `--help` 打出「会改游戏数据」的警告，**一举两得**。
+        "destructive": (meta.get("destructive")
+                        or "destructive=True" in s),
         **({"note": meta["note"]} if meta.get("note") else {}),
         **({"slow": meta["slow"]} if meta.get("slow") else {}),
     }

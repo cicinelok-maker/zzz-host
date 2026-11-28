@@ -313,7 +313,7 @@ def do_upgrade(ui: Ui, m: Machine, agent: str, times: int) -> dict:
 
 
 def main() -> int:
-    ap = _Parser()
+    ap = _Parser(destructive=True)    # **会改游戏数据**（BUG-206）：核心技升级（花认证章）
     sub = ap.add_subparsers(dest="cmd", required=True)
     for c in ("read", "material", "upgrade"):
         p = sub.add_parser(c)

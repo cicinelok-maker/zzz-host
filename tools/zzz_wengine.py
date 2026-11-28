@@ -545,7 +545,7 @@ def cmd_up(ui: Ui, m: Machine, agent: str, times: int) -> int:
 
 
 def main() -> int:
-    ap = _Parser()
+    ap = _Parser(destructive=True)    # **会改游戏数据**（BUG-206）：音擎强化（花蓄电池 / 丁尼）
     sub = ap.add_subparsers(dest="cmd", required=True)
     p1 = sub.add_parser("read"); p1.add_argument("--agent", default=_DEFAULT_AGENT)
     p2 = sub.add_parser("up")

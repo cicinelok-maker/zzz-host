@@ -571,7 +571,7 @@
    "outputs": [],
    "requires": [],
    "idempotent": true,
-   "destructive": false
+   "destructive": true
   },
   {
    "name": "zzz_core",
@@ -604,7 +604,7 @@
    ],
    "requires": [],
    "idempotent": true,
-   "destructive": false
+   "destructive": true
   },
   {
    "name": "zzz_cost",
@@ -1145,7 +1145,7 @@
    "outputs": [],
    "requires": [],
    "idempotent": true,
-   "destructive": false
+   "destructive": true
   },
   {
    "name": "zzz_mcp",
@@ -1254,7 +1254,7 @@
    ],
    "requires": [],
    "idempotent": true,
-   "destructive": false
+   "destructive": true
   },
   {
    "name": "zzz_skill_target",
@@ -1277,7 +1277,7 @@
    "outputs": [],
    "requires": [],
    "idempotent": true,
-   "destructive": false
+   "destructive": true
   },
   {
    "name": "zzz_status",
@@ -1340,7 +1340,7 @@
    "outputs": [],
    "requires": [],
    "idempotent": true,
-   "destructive": false
+   "destructive": true
   },
   {
    "name": "zzz_uid",
@@ -1407,7 +1407,7 @@
    ],
    "requires": [],
    "idempotent": true,
-   "destructive": false
+   "destructive": true
   },
   {
    "name": "zzz_who",

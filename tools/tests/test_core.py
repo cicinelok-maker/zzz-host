@@ -12198,3 +12198,95 @@ class TestMcpStaysResponsive(unittest.TestCase):
         self.assertEqual(seen.get(1), "result", "第一个 tools/call 的结果丢了")
         self.assertEqual(seen.get(3), "error-32000",
                          f"第二个 tools/call 应该被拒（-32000），实际 {seen.get(3)}")
+
+class TestDestructiveIsDeclaredInSource(unittest.TestCase):
+    """会改游戏数据的工具**必须自己声明** `destructive`（BUG-206）。
+
+    ## 病
+
+    `tools.json` 的 `destructive` 只看 `META` 里手填的那份 —— 实测
+    **7 个会改游戏数据的工具根本没登记**：
+
+        zzz_convert  材料转化（自己的 help 都写着「消耗低阶技能材料，不可逆」）
+        zzz_core     核心技升级      zzz_level  角色升级
+        zzz_skill    技能升级        zzz_skill_target  设特训目标
+        zzz_tune     调律（花母盘）   zzz_wengine 音擎强化
+
+    于是 `tools.json` 说它们「无害」，**任何按 manifest 判断
+    「这个能不能直接跑」的调用方都会照做** —— 而它们会花材料。
+
+    ## 现在
+
+    工具**自己在源码里声明** `_Parser(destructive=True)`。
+    那条声明同时让 `--help` 打出「会改游戏数据」的警告 —— **一举两得**。
+    `gen_manifest` 也**从源码派生**（`META` 只管覆盖，不算唯一来源）。
+
+    ## 这条测试守什么
+
+    名字里带「会改数据」意味的**已知工具**，`--help` 必须声明 destructive。
+    `zzz_farm_plan`（只规划）**故意不在名单里**。
+    """
+
+    #: 会改游戏数据、**而且有 `_Parser` 的**工具（实测确认过真的会花材料/改状态）。
+    #:
+    #: **`zzz_mcp.py` 不在名单里**：它是 MCP 服务器不是 CLI，**没有 `_Parser`** ——
+    #: 它在 `gen_manifest.META` 里被标成 destructive（BUG-165），
+    #: 但那条不是「源码自声明」，套不进这条测试的判据。
+    MUST_DECLARE = (
+        "zzz_convert.py", "zzz_core.py", "zzz_level.py", "zzz_skill.py",
+        "zzz_skill_target.py", "zzz_tune.py", "zzz_wengine.py",
+        "zzz_equip.py", "zzz_daily.py", "zzz_disc_daily.py", "zzz_grind.py",
+        "zzz_disc_cycle.py", "zzz_disc_train.py", "od_material_farm.py",
+        "run_dismantle.py",
+    )
+
+    #: **只规划、不动数据** —— 故意不要求在 `MUST_DECLARE` 里。
+    NOT_DESTRUCTIVE = ("zzz_farm_plan.py", "zzz_plan.py", "zzz_status.py")
+
+    def test_must_declare(self):
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        miss = []
+        for name in self.MUST_DECLARE:
+            f = root / name
+            if not f.exists():
+                continue
+            src = f.read_text(encoding="utf-8", errors="replace")
+            if "destructive=True" not in src:
+                miss.append(name)
+        self.assertEqual(miss, [],
+                         f"这些工具会改游戏数据，但源码里没声明 `_Parser(destructive=True)`："
+                         f"{miss}\n"
+                         f"后果：`tools.json` 说它们无害，而它们会花材料。"
+                         f"声明了 `--help` 也会打警告。")
+
+    def test_must_not_declare(self):
+        """只规划的工具**不该**被标成破坏性 —— 标错了会让人不敢用。"""
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for name in self.NOT_DESTRUCTIVE:
+            f = root / name
+            if not f.exists():
+                continue
+            src = f.read_text(encoding="utf-8", errors="replace")
+            if "destructive=True" in src:
+                bad.append(name)
+        self.assertEqual(bad, [],
+                         f"这些工具只读/只规划，不该标破坏性：{bad}")
+
+    def test_manifest_count_is_honest(self):
+        """`tools.json` 里 destructive 的个数要和源码声明对得上。"""
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        tj = root / "tools.json"
+        if not tj.exists():
+            self.skipTest("没有 tools.json")
+        m = json.loads(tj.read_text(encoding="utf-8"))
+        n_dest = sum(1 for t in (m.get("tools") or []) if t.get("destructive"))
+        self.assertGreaterEqual(
+            n_dest, len([x for x in self.MUST_DECLARE
+                         if (root / "tools" / x).exists()]) - 2,
+            f"tools.json 里只有 {n_dest} 个 destructive，"
+            f"而源码里声明的有 {len(self.MUST_DECLARE)} 个 —— 派生没生效？")

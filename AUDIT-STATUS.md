@@ -97,6 +97,8 @@
 | BUG-194 | `DISC_LOOP.md` 的判留是三档，`zzz_disc_train` 只有两档 | **已修**：`DISC_LOOP.md` 现在写「**判留/弃**」（两档，L162 / L309），`zzz_disc_train` 的 docstring 也是「命中多就留，命中少就弃」—— **两边一致** |
 | BUG-242 | `zzz_plan --apply` 点不到「确认」也照样打勾 + 二次确认缺失 | **已修（2026-11-29 真机核实）**：`zzz_plan.py` 现在三处都管住了 —— ① `vs.find("确认")` 找不到 -> 打印「点了「替换」但没弹确认框 —— **未确认，记失败**」+ `log(ok=False)`；② 确认框点了之后用 `_equip_confirmed(before, after)` **比对底部状态**，没变就「**未确认，记失败**」；③ 只有真确认了才打 `✔ 已换装并确认`。<br>（`_equip_confirmed` 和 BUG-005 / BUG-237 是同一处修法） |
 | **新发现** `run_dismantle` 不先校验角色名（2026-11-29 真机） | 不在原审计里 —— 真机跑出来的。**现象**：不带角色名跑，它 `ui.start()` 抢前台、滚 4 次列表、折腾 **247 秒**，最后打印「没找到「」」然后 exit 3。<br>**根因**：`DEFAULT_AGENT` **故意是空**（`core/game_cfg._default_agent` 的说明写着「让用户知道该传什么，而不是默默去操作别人的角色」）—— **那个设计是对的**，错的是这里**没早 fail**。对比 `zzz_status`（BUG-209 修过）：它先 `resolve_agent` 再 `Vision()`。<br>**修**：加角色名校验（空 → exit 2 + 两种写法 + `zzz_who --menu` 提示；不在库里 → exit 3），**放在 `Vision()` 之前**。<br>**实测：247 秒 → 0.4 秒**，且给出的是「怎么办」而不是「没找到「」」 |
+| BUG-206 | `tools.json` 的 `destructive` 漏标 10 个，agent 会直接执行不可逆操作 | **2026-11-29 修 —— 是真 bug，而且实测漏标 7 个**（不是 10，但都是会花材料的）：`zzz_convert` / `zzz_core` / `zzz_level` / `zzz_skill` / `zzz_skill_target` / `zzz_tune` / `zzz_wengine`。<br>**后果很实在**：`tools.json` 说它们「无害」，任何按 manifest 判断「这个能不能直接跑」的调用方都会照做 —— 而 `zzz_convert` 自己的 `--help` 都写着「消耗低阶技能材料，**不可逆**」。`AGENTS.md` 那份名单也少了同样 7 个。<br>**修法（双管）**：① 那 7 个工具源码里改成 `_Parser(destructive=True)` —— **声明同时让 `--help` 打警告**，一举两得；② `gen_manifest.scan_tool` 改成 **`meta.get("destructive") or "destructive=True" in s`** —— **源码自声明 > META 手填**，META 只管覆盖。<br>**实测：`destructive` 9 -> 16**。加 `TestDestructiveIsDeclaredInSource`（3 个用例，含「只规划的工具**不该**被标」）。`zzz_farm_plan` / `zzz_plan` / `zzz_status` **故意不在名单里** |
+| BUG-000 | 一句话标题 | **模板残留，不是 bug**：`_bugs.json` 里 `BUG-000` 的标题就是「一句话标题」四个字 —— 它是第 0 期的**格式样例**（用来演示这条清单长什么样）。16 条 P0 从 `BUG-001` 起。**这里明确记一笔，免得后来的人以为漏了一条** |
 | BUG-195 | `TOOLS.md` 的四个数字全是写死在 `gen_tools_doc.py` 里的，重跑生成器也不会自愈 | **2026-11-29 修（全部 10 个数字）**：原来写死「`anchors.py` 21 个页面」「`machine.py` 43 条转移」「刷本（3 个）」「辅助（4 个）」「核心库（17 个）」等。现在**全部算出来**：分组数 `len(names.split())`、核心库 `glob("*.py")`、页面 `len(ANCHORS)`、转移 `len(TRANSITIONS)`。<br>**真实值全都不一样** —— 页面 **23**（不是 21）、转移 **57**（不是 43）、刷本 **2**（不是 3）、辅助 **3**（不是 4）、核心库 **46**（不是 17）。<br>**过程中两次踩坑**：① 我的补丁守卫 `if "_n_anchors" not in s` 被**自己的上一处改动**挡住了（名字刚被加进去），函数没插进去 → `NameError`；② 计数正则忘了**类型注解**（实际是 `ANCHORS: list[Anchor] = [`），数出 0 个。加 `TestToolsDocCountsAreReal` 把文档和**运行时真值**绑在一起 |
 | BUG-104 | 同一问题两套止损实现，对同一块盘给出相反结论 | **2026-11-29 修**：`core/disc_stoploss.should_stop()`（**期望最终值 vs `keep_line` 线**）和 `disc_gaps.should_stop_upgrading()`（**实际命中数 + `junk` 线**）并存 —— 判据完全不同，同一块盘会得到**相反结论**。<br>**关键发现**：第二份**只被一个「演示」用**，不是真判据 —— 而那个演示打出来的正是第二份的结论，看的人以为那才是真的。删掉第二份，演示改成**直接调 `should_stop`**。<br>实测：`Lv3 有效2条 -> 继续（期望最终 4.0 ≥ 3.0）`、`Lv6 有效1条 -> 停（期望最终 1.8 < 3.0）` —— 线是 `THRESHOLDS["junk"]`，不是写死的数 |
 | BUG-156 | `disc_gaps` 演示里硬编码 2.0 当 eff 起点，`audit_self` 只扫大写常量漏检 | **2026-11-29 修（与 BUG-104 同一处改动）**：演示原来写 `2.0 + eff_rolls` 当 eff 起点 —— **2.0 是凭空来的**。现在走 `should_stop()`，起点是口径 B 的 `n_eff`（存在 1 分 × 有效条数），线是 `THRESHOLDS["junk"]`。<br>「`audit_self` 只扫大写常量漏检」那半：这条硬编码是小写 `2.0` 内联在调用里，**常量扫描本来就不该管它** —— 该管的是「有没有人拿假数字当输入」，而那已经随 BUG-104 一起没了 |
@@ -286,17 +288,24 @@
 | BUG-110 | `check_config` 致命项只打印仍 exit 0 | 已修：`check_config.py:121-126` 有 `fatal` 计数器 |
 | BUG-208 | `zzz_equip` 三个子命令没预览、`--slot` 默认动 1 号位 | **2026-11-28 修**：`--agent` 已必填（早先）；本次补 `--dry`（不点任何按钮）+ `--slot` 默认改 0，upgrade/equip 不给 --slot 直接 exit 2 |
 
-### 2.2 需人看（要看逻辑对不对，不是看存不存在）
+### 2.2 原来列在这里的 7 条 —— **2026-11-29 全部核实完，这里清空**
 
-| ID | 现象 | 为什么还没判 |
+这一节原来列着 7 条「要看逻辑对不对」的。**它们早就不是那个状态了** ——
+但这一节一直没跟着更新，于是「需人看」看起来还剩 7 条。
+
+> **账本的价值在于「现在是什么状态」，不在于「当时是什么状态」。**
+> 一条修好之后忘记改这里，和没修一样糟 —— 看的人会去重新查一遍。
+
+| ID | 原来担心的 | 现在的结论 |
 |---|---|---|
-| BUG-001 | 弃置标记不比对等级 | `zzz_disc_cycle.py` 434 行，有等级比较，但要确认比对逻辑对不对 |
-| BUG-003 | 拆解执行「全选已弃置」，范围全账号 | `run_dismantle.py` 有 17 处相关词，要确认是否真限定到「本次判定为狗粮的那批」 |
-| BUG-005 | 换装没有「真的装上了」的校验 | `zzz_equip.py` 有 3 处校验相关词，要实测 |
-| BUG-006 | `zzz_plan --apply` 无条件返 0 | 有 3 处 `return 0`，要逐条看条件 |
-| BUG-007 | `zzz_level read` 会真晋升 | 387 行，要看 read 路径有没有调晋升 |
-| BUG-094 | `skill_cells` 丢格子身份 | `core/locate.py` 在，要看返回结构 |
-| BUG-226 | `--from-targets` 全失败也 exit 0 | 要看 `zzz_daily` 批量分支的 return |
+| BUG-001 | 弃置标记不比对等级 | **已修**：`zzz_disc_cycle.py:403/420` 有 `d["level"] < d["cap"]` 的比对 —— 只有「没满级」的才进训练/弃置判定 |
+| BUG-003 | 拆解执行「全选已弃置」，范围全账号 | **是设计，不是 bug**：`run_dismantle` 的流程就是「漏斗勾『已弃置』→ 快速选择→全选已弃置」——**「已弃置」本身就是那道闸**（谁把盘标成弃置，才算允许拆）。而且不加 `--run` 只统计数量 |
+| BUG-005 | 换装没有「真的装上了」的校验 | **已修**：`zzz_equip._equip_confirmed(before, after)`（L143），`before != after and after` 才算成功 |
+| BUG-006 | `zzz_plan --apply` 无条件返 0 | **已修**：「没弹确认框」和「确认框点了但底部状态没变」都**记失败**，只有真确认才打 ✔ |
+| BUG-007 | `zzz_level read` 会真晋升 | **不是 bug**：`read_level(vs)` 只读文本；「晋升」是**它要找的按钮名**（等级卡上限时游戏显示「职级晋升」而不是「代理人培训」） |
+| BUG-094 | `skill_cells` 丢格子身份 | **已处理**：`locate.py:78` 是 `[by_slot[k] for k in sorted(by_slot)]` —— **身份靠排序保住**。两个调用方（`zzz_convert` / `zzz_skill`）都**只在「认全 5 个」时**用实测坐标，否则回退固定坐标并警告 |
+| BUG-226 | `--from-targets` 全失败也 exit 0 | **已修**：`zzz_daily.py:460` 是 `return run_from_targets(...)` —— **失败个数直接当退出码** |
+
 
 ---
 

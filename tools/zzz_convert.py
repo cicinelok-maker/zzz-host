@@ -130,7 +130,7 @@ def open_convert_dialog(ui: Ui, slot: int) -> dict | None:
 
 
 def main() -> int:
-    ap = _Parser()
+    ap = _Parser(destructive=True)    # **会改游戏数据**（BUG-206）：材料转化（消耗低阶技能材料，不可逆）
     ap.add_argument("--slot", type=int, default=0, help="1-5，0 表示全部")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--agent", default=_DEFAULT_AGENT)
