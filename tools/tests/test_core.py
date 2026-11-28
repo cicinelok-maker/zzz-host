@@ -9110,3 +9110,51 @@ class TestMcpRejectsBadInput(unittest.TestCase):
     def test_invalid_request_code(self):
         code = self._src()
         self.assertIn("-32600", code, "没有 Invalid Request 错误码")
+
+class TestTuneSuccessJudgedByExitCode(unittest.TestCase):
+    """调律成败要看**退出码**，不能看输出里的字（BUG-234）。
+
+    ## 原来的判定
+
+        if "调律获得" in out_t or "定向" in out_t:
+
+    **两个条件都恒为真**：
+
+    · `zzz_tune` **失败**时打印
+      `✖ 点了「调律[5]区×01」但没看到「调律获得」` ——
+      **失败文案把成功关键词复述了一遍**，子串匹配照样命中
+    · `"定向"` 更不用说：`--slot` 那条路径必然打印「定向 N 号位 ✔」
+
+    于是「调律失败了」被记成「✔ 已调」，还会接着拿一份没变的快照
+    去校验主词条 —— 决策建立在假前提上。
+
+    ## 现在
+
+    `zzz_tune` 的退出码：成功 0、没等到结果 **7**（见其 `main()` 末尾）。
+    判定改成 `if ok_t:`。
+    """
+
+    def test_uses_exit_code(self):
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_disc_daily.py").read_text(encoding="utf-8"))
+        self.assertIn("if ok_t:", code,
+                      "调律判定又回去看输出了 —— 会被失败文案骗")
+
+    def test_no_substring_judgement(self):
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_disc_daily.py").read_text(encoding="utf-8"))
+        self.assertNotIn('"调律获得" in out_t', code,
+                         "又用子串判调律成功了")
+
+    def test_tune_failure_message_has_no_success_keyword(self):
+        """`zzz_tune` 的失败文案不许复述成功关键词。"""
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_tune.py").read_text(encoding="utf-8"))
+        i = code.find("没等到结果画面")
+        self.assertGreater(i, -1, "失败文案改回去了？")
+        seg = code[max(0, i - 200):i]
+        self.assertNotIn("调律获得", seg,
+                         "失败文案又复述「调律获得」了 —— 会被调用方的子串检查命中")
