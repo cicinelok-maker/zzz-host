@@ -75,6 +75,10 @@
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
 | BUG-158 | MCP 的 `confirm` 不校验类型，`"false"` 被当 true | 已修：`zzz_mcp.py:305-312` 用 `_truthy()` 严格解析，注释点名 BUG-158 |
 | BUG-233 | MCP 收到非 object 的 JSON 崩掉整个服务；坏行静默丢弃 | **2026-11-28 修**：`handle()` 开头 `isinstance(msg, dict)` 不成立就回 **-32600**；`json.loads` 失败回 **-32700**。实测 `echo '[]'` 从「Traceback exit 1」变成规范错误响应、`echo 'not json'` 从「静默 exit 0」变成 Parse error，正常 `initialize` 不受影响 |
+| BUG-035 | 鼠标路径零 UIPI 检测 | **已修**：`core/input.click`（`input.py:302-321`）在 `SetCursorPos` 后用 **`GetCursorPos` 回读**验证光标真的到了 —— 注释写「`SetCursorPos` 返回非 0 只代表『系统接受了这个请求』，但在 UIPI / 全屏独占 / 别的进程锁住光标的情况下光标**可能没动**。而 `mouse_event` 是 void 函数……于是『点了个寂寞』完全没有信号」。差 3 像素以内算正常（DPI 缩放），超了就打印原因清单 |
+| BUG-039 | `click` 里的 `except Exception: pass` 把 OCR 崩溃吞成「点不到」 | **已修**：全仓只剩 **4 处** `except: pass`，**全部正当** —— `input.py:49` / `vision.py:46` / `vision.py:124` 是 `sys.path` 引导（模块导入期，不该炸）；`input.py:225` 是 `_sync_origin` 的回读，docstring 明写「拿不到就保持原值」。**没有一处吞掉点击/OCR 本身** |
+| BUG-040 | `color_at` 越界返回黑，与真的黑不可区分 | **已修/已不在**：`color_at` 全仓**不存在**了 |
+| BUG-052 | `gen_manifest` 的退出码/`has_json` 判定靠正则猜 | **已修**：`_has_json_arg()`（`gen_manifest.py:165-178`）改用 **AST** —— docstring 写「只看 AST —— 注释、docstring、字符串常量里的 `--json` 都不算」 |
 | BUG-037 | 未知键名静默变成「什么都不做」 | **已修**：`core/input.py:417-425` —— 「**未知键名不能静默变成『什么都不做』**（BUG-037）」；原来 `if not scan: return`，键名打错（`"escape"` 而不是 `"esc"`）时什么都不发生而调用方以为按了，白等到超时再报「到不了界面」。现在**立刻炸** |
 | BUG-042 | `pick()` 错误路径返回 int，调用方按 dict 用 | **已修/已不在**：`core/vision.py` 里**没有 `pick`** 了 |
 | BUG-101 | `cfg_of` 承诺 5 个键实际只给 2 个，`report()` 直接 KeyError | **已修（与本会话 BUG-230 同一处）**：实测 `cfg_of('佩洛伊斯')` 和 `cfg_of('不存在的角色XYZ')` 都是 **5/5** 键（`定位`/`有效副词条`/`次选副词条`/`主词条`/`四件套`） |
