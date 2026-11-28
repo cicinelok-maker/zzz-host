@@ -286,16 +286,21 @@ def call_tool(name: str, args: dict) -> tuple[str, bool]:
             from core.agent_cfg import resolve_agent
             agent = resolve_agent(raw)
             if agent != raw:
-                out_note = f"（角色名「{raw}」→「{agent}」）\n"
-            else:
-                out_note = ""
+                # **纠正要让人看见**（BUG-163）。
+                #
+                # 原来算进 `out_note` 然后**从来没用** —— 先是一句
+                # `_ = out_note  # 后面各分支用 agent 即可`，
+                # 后来连那句都没了，变成一个**静默的死变量**。
+                #
+                # 现在打到 stderr：MCP 的 stdio 协议里 stdout 只能有 JSON，
+                # 所以 stderr 是**唯一**合法的日志通道 —— 人看服务端日志时
+                # 能知道「客户端说的名字被纠正了」，而协议结构一点不动。
+                print(f"[mcp] 角色名「{raw}」→「{agent}」", file=sys.stderr)
         except Exception as e:
             return f"✘ {e}", True
     else:
         from core.game_cfg import DEFAULT_AGENT
         agent = DEFAULT_AGENT
-        out_note = ""
-    _ = out_note      # 后面各分支用 agent 即可，注释带在结果里由各工具自己打
 
     if name == "zzz_environment":
         rc, out = _run([_py(), "-u", str(HERE / "check_config.py")], 300)
@@ -452,6 +457,19 @@ def handle(msg) -> None:
     if method == "tools/call":
         name = params.get("name") or ""
         args = params.get("arguments") or {}
+        # **未知工具要回 -32602，不是「result + isError」**（BUG-164）。
+        #
+        # 原来直接 `call_tool(name, args)` —— 它返回一段「未知工具」文本，
+        # 外面包成**正常的 result**，只是 `isError: true`。
+        # 而 MCP 规范里「参数非法（含工具名不存在）」是 **JSON-RPC error -32602**。
+        #
+        # 区别很实际：按规范处理 -32602 的客户端会**走错误分支**
+        # （重试 / 换工具 / 报给用户），而 `isError` 它多半只是把文本显示出来。
+        _known = {t["name"] for t in TOOLS}
+        if name not in _known:
+            _err(id_, -32602,
+                 f"unknown tool: {name}（可用：{', '.join(sorted(_known))}）")
+            return
         try:
             text, is_err = call_tool(name, args)
         except Exception as e:
