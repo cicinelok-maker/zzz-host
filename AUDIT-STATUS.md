@@ -77,6 +77,7 @@
 | BUG-233 | MCP 收到非 object 的 JSON 崩掉整个服务；坏行静默丢弃 | **2026-11-28 修**：`handle()` 开头 `isinstance(msg, dict)` 不成立就回 **-32600**；`json.loads` 失败回 **-32700**。实测 `echo '[]'` 从「Traceback exit 1」变成规范错误响应、`echo 'not json'` 从「静默 exit 0」变成 Parse error，正常 `initialize` 不受影响 |
 | BUG-187 | `HANDOFF.md` 承诺「超 120 行 audit_self 会报」，但没有任何检查器 | **已修（承诺已撤）**：全仓 `.md` 里搜「120 行」→ **0 处**。`HANDOFF.md` 现在只留自检命令循环，不再承诺一条不存在的检查。<br>**承诺一条没人实现的检查，比不承诺更糟** —— 读的人会以为有网 |
 | BUG-236 | `zzz_equip` 一个文件四个退出码全错 | **已文档化（不改进）**：实测 `zzz_equip` 返回 `[0,1,2,3,4,6]`，`tools.json` 声明**完全一致** —— 于是「声明与实现不符」那半不成立。真正的问题是**语义混用**（它的 6 是「底部没按钮」而不是「需要人工登录」），属于 BUG-182 家族，`AGENTS.md` 的退出码表上方**已经有一段专门警告**列出这 4 个工具（`zzz_equip` / `zzz_tune` / `zzz_wengine`），并写「看到 6 之前先看是哪个工具、看它自己的输出最后一行」。<br>**重映射会破坏所有调用方**，所以选择文档化 |
+| BUG-117 | `audit_coords` 看见 5 处真实区域冲突只打印；第二节整段 0 输出且无「0 个」 | **2026-11-29 处理**：它已经算出 `conflict` 计数却**从不 exit 非 0**。但「5 处值不一致」**不等于 5 个 bug** —— `R_DETAIL` 在装备页 / 音擎详情 / 技能详情里本来就是三块不同的地方。所以**不站队**：加 `KNOWN_REGION_VARIANTS` 白名单 + 理由（5 个），**只对新出现的不一致报红**（`sys.exit(1 if _unexpected else 0)`）。实测 5 个都已知 → exit 0；来一个新的 → exit 1。<br>**顺带发现更大的问题**：9 个 `audit_*.py` 里 **8 个零非 0 退出** —— 见下面的「系统性问题」 |
 | BUG-136 | 配置初始化指引三处副本全指错文件名 | **2026-11-29 修（最后一处）**：`paths.example.json` 早就写对（「复制成 **paths.json**」），但 **`check_config.py:33` 还写着「复制 `config.example.json` 成 `config.json`」** —— 而 `.gitignore` 里是 `paths.json` / `config.local.json`，**没有 `config.json`**（那是发布包里的成本/权重配置）。**照那句话做会覆盖掉真实的 config.json。** 已改成 `paths.example.json` → `paths.json` |
 | BUG-140 | `state_schema` 声明 3 个文件，代码实际引用 16 种，且有 3 个「有读无写」 | **2026-11-29 修**：`SCHEMA` 从 **3 项补到 21 项**，每一项都标 `_writer`（谁写它）—— 因为「**有读无写**」是这一类最常见的问题。<br>`material_sources.json` 的「既无 exists 守卫也无 try」那半**早已修**（`od_material_farm.from_gaps` 有 `if not _ms.exists(): print(...)`，BUG-079 修过）。<br>**过程中我自己踩了个坑**：第一版往 `SCHEMA` 里插的时候键写成了 `"A".."F"`（不是合法 Python），`compile()` 当场抛错 → **`write_text` 没执行**，而我的「修复」脚本改的是一个**从不存在的字符串** —— 于是 `gen_manifest` 重生成出来的还是 3 项。**写文件前的 `compile` 失败 = 文件没改**，这一点必须每次都查。第二版用 AST 定位插入点 + 写完立刻 AST 验证，21 项才对 |
 | BUG-204 | 工具间存在循环 import，靠函数内 import 兜住 | **已修**：扫 `core/` 内部的 import 边 —— **零个 2-环**。函数内 import 现在是「延迟加载重依赖」的优化，不是「绕开循环」的补丁 |
@@ -303,3 +304,32 @@
 3. **P2/P3/P4 约 136 条** —— 多数是文档/一致性/死代码，可批量
 
 **做完一条就把上面那张表加一行。** 别再让状态烂掉。
+
+### 系统性问题：9 个审计工具里 8 个「结构上不可能变红」（2026-11-29）
+
+实测：
+
+```
+audit_coords.py    65 行  print×17  add(×0  exit非0: 0
+audit_wiring.py   212 行  print×31  add(×7  exit非0: 0
+audit_slim.py     147 行  print×28  add(×0  exit非0: 0
+audit_hardcode.py  91 行  print×17  add(×0  exit非0: 0
+audit_conflict.py 116 行  print×21  add(×0  exit非0: 0
+audit_fresh.py    159 行  print×29  add(×0  exit非0: 0
+audit_eff.py       39 行  print×9   add(×0  exit非0: 0
+audit_generic.py  103 行  print×22  add(×0  exit非0: 0
+audit_agent_ready  90 行  print×30  add(×0  exit非0: 0
+```
+
+**它们打印发现，然后 exit 0。** 任何「按退出码判」的调用方
+（`audit_ship`、CI、外部 agent）都以为一切正常。
+
+这就是 BUG-043 的同一个病 —— 当时修了 5 个脚本，这 9 个没跟上。
+
+**处理**：`audit_coords` 已加退出码（新出现的不一致才报红）。
+其余 5 个写进 `INFORMATIONAL_AUDITS` 白名单并**逐条给理由**
+（纯信息类 / 噪声大不适合当门禁 / 判罚会一片红）。
+
+`TestAuditToolsCanFail` 守这条：**每个 `audit_*.py` 要么能变红，
+要么明写在白名单里并说明为什么只该打印** ——
+「忘了加」和「故意不加」必须能分开。

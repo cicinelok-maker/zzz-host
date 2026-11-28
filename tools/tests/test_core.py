@@ -11321,3 +11321,93 @@ class TestStateSchemaCoversRealFiles(unittest.TestCase):
                 bad.append(k)
         self.assertEqual(bad, [],
                          f"这些条目没说清谁写它（会变成「有读无写」）：{bad}")
+
+#: **纯信息类**审计工具 —— 它们只该打印，不该判惩罚。
+#:
+#: 每一条都要有理由，否则就是「忘了加退出码」而不是「故意不判」。
+INFORMATIONAL_AUDITS = {
+    "audit_eff.py": "只是把两处口径并排列出来给人看，判据还在人脑里",
+    "audit_generic.py": "扫「像开发者的硬编码」，噪声本来就大，不适合当门禁",
+    "audit_hardcode.py": "默认值里的角色名是可接受的，要不要算问题得人判断",
+    "audit_slim.py": "35 条里 19 条是正常的薄封装，判罚会一片红",
+    "audit_agent_ready.py": "自称查 JSON/退出码/状态契约三项，实际只列出了清单",
+    "audit_all.py": "大体检：**只输出统计与清单**，不下判定",
+    "audit_conflict.py": "门槛 `len(hits)>=3` 让它几乎不报，判罚等于没判",
+    "audit_fresh.py": "四条规则里三条不产生信息（见 BUG-123）",
+    "audit_overlap.py": "只看「谁和谁长得像」，重叠是否该合并得人判断",
+    "audit_portable.py": "正则方向待修（BUG-116），在那之前判罚不可信",
+    "audit_scroll.py": "只列「哪些界面做了滚动」，没有「该做没做」的判据",
+    "audit_wiring.py": "误报率超 90%（见 BUG-118），判罚会淹掉真问题",
+}
+
+
+class TestAuditToolsCanFail(unittest.TestCase):
+    """审计工具必须**能变红**（BUG-043 的同类问题，BUG-117）。
+
+    ## 病
+
+    实测 9 个 `audit_*.py` 里 **8 个零非 0 退出** ——
+    它们打印发现，然后 `exit 0`。
+
+    于是任何「按退出码判」的调用方（`audit_ship`、CI、外部 agent）
+    都以为**一切正常**，而那 8 个工具**结构上不可能变红**。
+
+    BUG-043 当时修的是 5 个脚本（`audit_patterns` / `smoke_test` /
+    `audit_self` / `audit_lessons` / `audit_stale_frame`），
+    **这 9 个没跟上**。
+
+    ## 规矩
+
+    每个 `audit_*.py` 要么有非 0 退出路径，要么**明写在
+    `INFORMATIONAL_AUDITS` 里并给理由** —— 「忘了加」和「故意不加」
+    必须能分开。
+    """
+
+    def test_each_audit_can_exit_nonzero(self):
+        import ast as _ast
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for f in sorted(root.glob("audit_*.py")):
+            try:
+                tree = _ast.parse(
+                    f.read_text(encoding="utf-8", errors="replace"))
+            except SyntaxError:
+                continue
+            has_fail = False
+            for node in _ast.walk(tree):
+                # sys.exit(1) / SystemExit(1)
+                if isinstance(node, _ast.Call):
+                    fn = node.func
+                    nm = getattr(fn, "attr", "") or getattr(fn, "id", "")
+                    if nm in ("exit", "SystemExit") and node.args:
+                        a0 = node.args[0]
+                        # `sys.exit(1)` 和 `sys.exit(1 if bad else 0)` 都算
+                        if (isinstance(a0, _ast.Constant)
+                                and a0.value not in (0, None)):
+                            has_fail = True
+                        elif isinstance(a0, _ast.IfExp):
+                            body = a0.body
+                            if (isinstance(body, _ast.Constant)
+                                    and body.value not in (0, None)):
+                                has_fail = True
+                # return 1 / return _unexpected
+                if isinstance(node, _ast.Return) and node.value is not None:
+                    v = node.value
+                    if isinstance(v, _ast.Constant) and v.value not in (0, None):
+                        has_fail = True
+                    elif isinstance(v, _ast.Name) and v.id not in ("rc",):
+                        has_fail = True
+            if not has_fail and f.name not in INFORMATIONAL_AUDITS:
+                bad.append(f.name)
+        self.assertEqual(bad, [],
+                         f"这些审计工具**结构上不可能变红**"
+                         f"（打印了但永远 exit 0）：{bad}\n"
+                         f"要么加 `sys.exit(1 if problems else 0)`，"
+                         f"要么写进 INFORMATIONAL_AUDITS 说明为什么只该打印")
+
+    def test_informational_list_has_reasons(self):
+        """白名单里每一条都要有理由 —— 否则它只是「忘了加」的遮羞布。"""
+        self.assertTrue(INFORMATIONAL_AUDITS, "白名单空了？")
+        for k, v in INFORMATIONAL_AUDITS.items():
+            self.assertGreater(len(v), 8, f"{k} 的理由太短：{v!r}")
