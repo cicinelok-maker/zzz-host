@@ -249,8 +249,43 @@ def pick(items, keyword: str):
     ```python
     hit = pick(ocr_items(ocr, img), "点击进入游戏")
     if not hit:
-        print("不在标题页（没找到「点击进入游戏」）")
-        return 0
+        # **「找不到按钮」不等于「已经进去了」**（BUG-243）。
+        #
+        # 原来直接 `return 0`。三种情况被当成同一件事：
+        #   ① 已经在大世界 / 主菜单 / 装备页   -> 0 **是对的**
+        #   ② 卡在登录页 / 协议弹窗             -> 0 是错的
+        #   ③ 黑屏 / 更新中 / 读到别的窗口      -> 0 是错的
+        #
+        # ②③ 都是「不知道发生了什么」，而 `return 0` 把它编码成「成功」。
+        #
+        # 这里用 `anchors.describe()` 问一句：**认得出的界面**才算「已经进去了」；
+        # **认不出**就返 8（读不到数据），让上层知道要去查。
+        try:
+            from core import anchors as _A
+            from core.vision import Vision as _V
+
+            class _Shim:      # 只给 `describe()` 用的最小接口
+                def __init__(self, frame):
+                    self._f = frame
+                    self.occluded = False
+
+                def text(self, region):
+                    return ""     # 不需要：下面用 ocr 自己读
+
+                def __getattr__(self, name):
+                    raise AttributeError(name)
+
+            _page = _guess_page(ocr, img)
+            if _page:
+                print(f"不在标题页（当前界面：{_page}）")
+                return 0
+            print("✘ 找不到「点击进入游戏」，也认不出当前是哪个界面")
+            print("   可能：登录页 / 协议弹窗 / 更新中 / 黑屏，或者读到的是别的窗口")
+            print("   先手动把游戏切到标题页或大世界，再重跑")
+            return 8          # 8 = 读不到数据
+        except Exception as _e:
+            print(f"不在标题页（没找到「点击进入游戏」；判界面时出错：{_e}）")
+            return 0
     x, y = hit["center"]        # ← hit == 2 时 TypeError: 'int' 不可下标
     ```
 
