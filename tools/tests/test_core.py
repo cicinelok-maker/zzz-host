@@ -9158,3 +9158,52 @@ class TestTuneSuccessJudgedByExitCode(unittest.TestCase):
         seg = code[max(0, i - 200):i]
         self.assertNotIn("调律获得", seg,
                          "失败文案又复述「调律获得」了 —— 会被调用方的子串检查命中")
+
+class TestSubprocessEnvIsOverlaidNotReplaced(unittest.TestCase):
+    """子进程 env 必须**叠加在系统环境之上**（BUG-167/168/169）。
+
+    ## 病
+
+    `one_dragon_env()` 返回的只有 `{PYTHONPATH, PYTHONIOENCODING}` —— 2 个键。
+    直接 `env=one_dragon_env()` 会把系统的 **50 多个**（PATH / SYSTEMROOT /
+    APPDATA / TEMP / USERPROFILE …）全丢掉：
+
+    · 没有 `SYSTEMROOT` -> Python 找不到系统 DLL
+    · 没有 `APPDATA`    -> user-site 解析不出，装在用户目录的包全看不见
+
+    实测症状是 `import cv2` 失败、子进程直接起不来，
+    而调用方只打「补齐失败」/「补齐异常」，看不出是环境残缺。
+
+    `zzz_grind` 里踩得最典型：
+
+        ENV = dict(os.environ)      <- 死代码，下一行立刻覆盖
+        ENV = one_dragon_env()      <- 只剩 2 个键
+        ...
+        subprocess.run(..., env=ENV)  <- 用它起 od_material_farm
+    """
+
+    def test_grind_fill_gaps_env_is_overlaid(self):
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_grind.py").read_text(encoding="utf-8"))
+        self.assertIn("{**os.environ, **one_dragon_env()}", code,
+                      "zzz_grind 又用裸 one_dragon_env() 当子进程 env 了")
+
+    def test_no_dead_then_overwrite_pattern(self):
+        """`ENV = dict(os.environ)` 紧跟 `ENV = one_dragon_env()` 是死代码。"""
+        import re
+        import pathlib
+        for f in (pathlib.Path(__file__).resolve().parent.parent).glob("*.py"):
+            code = _code(f.read_text(encoding="utf-8", errors="replace"))
+            bad = re.search(
+                r"ENV = dict\(os\.environ\)\s*\n\s*ENV = one_dragon_env\(\)",
+                code)
+            self.assertIsNone(bad,
+                              f"{f.name} 里又有「先 dict(os.environ) 再覆盖」的死代码")
+
+    def test_smoke_test_overlays(self):
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "smoke_test.py").read_text(encoding="utf-8"))
+        self.assertIn("{**_os.environ, **one_dragon_env()}", code,
+                      "smoke_test 的子进程 env 又不叠加系统环境了")

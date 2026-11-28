@@ -172,8 +172,26 @@ def fill_gaps(gaps: list[str], log) -> None:
     import os
     from core.paths import one_dragon_python, one_dragon_env
     PY = one_dragon_python()
-    ENV = dict(os.environ)
-    ENV = one_dragon_env()
+    # **要叠加在系统环境之上，不能替换**（BUG-168）。
+    #
+    # 原来这两行：
+    #
+    #     ENV = dict(os.environ)      <- 死代码，下一行立刻覆盖
+    #     ENV = one_dragon_env()      <- 只剩 1~3 个键
+    #
+    # `one_dragon_env()` 返回的是 `{PYTHONPATH, PYTHONIOENCODING}`——
+    # 系统那 50 多个（PATH / SYSTEMROOT / APPDATA / TEMP / USERPROFILE …）
+    # 全丢了。而 `fill_gaps` 起的子进程是 `od_material_farm`，
+    # 它要 `import cv2`：
+    #
+    # · 没有 `SYSTEMROOT` -> Python 找不到系统 DLL
+    # · 没有 `APPDATA`    -> user-site 路径解析不出，装在用户目录的包全看不见
+    #
+    # 症状是「补齐失败」，而 `except Exception` 只打「补齐异常」——
+    # 用户看到的是「补齐失败」，看不出是环境残缺。
+    #
+    # 同文件 `run()` 里（L61-62）本来就是对的写法，这里是另一处漏改。
+    ENV = {**os.environ, **one_dragon_env()}
     for g in gaps:
         args = GAP_TO_FARM.get(g)
         if not args:

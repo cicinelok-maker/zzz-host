@@ -59,6 +59,9 @@
 | BUG-247 | `od_material_farm` 清空用户计划 | RT-07：`--plan-only` 不写配置 |
 | BUG-255 | `zzz_status` 把 `disc_color.report` 连调两次 | E14（同 BUG-077） |
 | BUG-146 | `zzz_skill_target` 读「岗位」（7/64 才有） | 已修：`zzz_skill_target.py:89` 改成「先看岗位，没有就用定位」——**64/64 都有定位** |
+| BUG-167 | `smoke_test` 的子进程 env 只有 1~3 个键 | 已修：`smoke_test.py:50` 是 `{**_os.environ, **one_dragon_env()}`，注释点名 BUG-167 |
+| BUG-168 | `zzz_grind` 的 ENV 被第二行覆盖，补齐时环境残缺 | **2026-11-28 修**：`ENV = dict(os.environ)` 后紧跟 `ENV = one_dragon_env()`（第一行是死代码）。改成 `{**os.environ, **one_dragon_env()}` —— 实测 2 个键 → **56 个**，`SYSTEMROOT` / `APPDATA` / `TEMP` / `PATH` 都回来了 |
+| BUG-169 | `check_config` 的子进程 env 是字面量替换 | 已修：`check_config.py:55-60` overlay + PYTHONPATH 为空时 `pop`（注释写清了「空串会让 CWD 进 sys.path」） |
 | BUG-207 | `--json` 三份互相矛盾的清单 | 已修：`tools.json`（`gen_manifest` 解析 AST 得出）和 AGENTS.md 现在**都是同样 6 个**，与实测一致。审计说的 `zzz_auto`（文件不存在）已不在 AGENTS.md；`zzz_daily --json` → exit 2 现在是**有文档说明的行为**，不是矛盾 |
 | BUG-234 | 调律成功判定恒真，把失败文案也算成功 | **2026-11-28 修**：`zzz_disc_daily.py` 改用 `zzz_tune` 的**退出码**（成功 0 / 没等到结果 7）。原来 `"调律获得" in out_t or "定向" in out_t` **两个条件都恒真** —— 失败文案复述了关键词，而 `定向` 在任何 `--slot` 调用里都会打印。`zzz_tune` 的失败文案也改成「没等到结果画面」，不再复述成功关键词 |
 | BUG-157 | MCP 超时只杀直接子进程不杀树 | 已修：`zzz_mcp.py:191-219` 用 `Popen` + 独立进程组，超时时 `taskkill /F /T /PID` 连子孙一起收，`taskkill` 不在才退到 `proc.kill()` |
