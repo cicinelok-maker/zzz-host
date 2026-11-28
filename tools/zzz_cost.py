@@ -146,9 +146,23 @@ def estimate(agent: str, lv: int) -> dict:
     # 音擎：读不到按 1 级算
     batt = WENGINE_BATT[1]
 
+    # **哪几项是常量假设、不是量出来的**（2026-11-28）。
+    #
+    # 实测 `--all` 十三个角色：`高维 54` / `残蜕 9` / `蓄电池 380`
+    # **每一行都一样** —— 因为它们和等级/进度无关：
+    #
+    #   · `data` / `relic`  L142 写着「假设 D/E/F 都还没满」
+    #   · `batt`            L147 `WENGINE_BATT[1]` —— **音擎等级从来没被读过**
+    #
+    # `state/core_status_<agent>.json` 里确实有 D/E/F，但它的 `unlocked`
+    # 含义是「已解锁」不是「已满级」，**推不出剩余成本** —— 所以不拿它瞎猜。
+    #
+    # 这里把这几个键标出来，让输出能加 `~`：
+    # **看起来一样准的数字，不该长得一样。**
     return {"lv": lv, "exp_k": exp_k, "cert": cert, "chip": chip,
             "data": data, "relic": relic, "batt": batt,
-            "skills_known": known}
+            "skills_known": known,
+            "assumed": ("data", "relic", "batt")}
 
 
 def to_battery(e: dict) -> dict:
@@ -188,8 +202,16 @@ def main() -> int:
         total = sum(b.values())
         rows.append((n, e, b, total))
         flag = "有" if e["skills_known"] else "缺"
+
+        def _v(key, width):
+            """假设项前面加 `~`，宽度不因此变。"""
+            v = e[key]
+            txt = f"~{v}"
+            return f"{txt:>{width}}" if len(txt) <= width else txt
+
         print(f"{n:<8} {e['lv']:>4} {e['cert']:>6} {e['chip']:>6} "
-              f"{e['data']:>5} {e['relic']:>4} {e['batt']:>6} {total:>7}  {flag}")
+              f"{_v('data', 5)} {_v('relic', 4)} {_v('batt', 6)} "
+              f"{total:>7}  {flag}")
 
     if len(rows) > 1:
         print("-" * 76)
@@ -208,6 +230,10 @@ def main() -> int:
         # 小时数也按取整后的轮数算，两行才不会互相矛盾
         print(f"约 {_rounds * 24} 小时（{_rounds} 轮 × 24 小时满电回复）")
     print("\n注：成本表按常见需求粗估，未逐项校准，只用于排序和量级判断。")
+    print("    **带 `~` 的三列是常量假设，不是量出来的**：")
+    print("      ~高维 / ~残蜕  假设核心技 D/E/F 都还没满")
+    print("      ~蓄电池        音擎等级没有数据源，一律按 1 级算")
+    print("    这三列对所有角色**都一样**，所以它们不参与角色之间的比较。")
     return 0
 
 

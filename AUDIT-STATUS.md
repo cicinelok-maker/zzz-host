@@ -59,6 +59,10 @@
 | BUG-247 | `od_material_farm` 清空用户计划 | RT-07：`--plan-only` 不写配置 |
 | BUG-255 | `zzz_status` 把 `disc_color.report` 连调两次 | E14（同 BUG-077） |
 | BUG-146 | `zzz_skill_target` 读「岗位」（7/64 才有） | 已修：`zzz_skill_target.py:89` 改成「先看岗位，没有就用定位」——**64/64 都有定位** |
+| BUG-111 | 14/17 个自检脚本在 GBK 控制台崩成 exit 1 | 已修：`tools/enc.py` 就是为它写的（`import enc` 即生效）。**2026-11-28 补齐最后 3 个**：`run_tests.py` / `audit_generic.py` / `gen_tools_doc.py` —— 其中 `run_tests` 有 6 行 `✔/✘` 却没修编码，**在默认控制台上连「✔ 全部通过」都会崩**，是八项自检里的假红。现在 **71/71 全覆盖**；实测 `PYTHONIOENCODING=gbk` 下 `run_tests` exit 0 |
+| BUG-144 | `zzz_cost` 把累计芯片表当增量求和，放大 6.14 倍 | 已修：`zzz_cost.py:132-138` 用 `SKILL_CHIP[cur]` 逐项取，不累加（注释写了「正好 6.1 倍」） |
+| BUG-145 | `zzz_cost` 三级数据源优先级全违约，60 级按 1 级算 | 已修：`read_levels()` 先读 `status_*.json` 的 `char_level`，再退 `agent_elements.json`，都读不到标 **-1（未知）** 而不是 1。实测 60 级角色 `认证章 0`（原来 74）、总电量 `3200`（原来 17510） |
+| BUG-170 | 全仓 `print` 非 GBK 字符在 cp936 下崩 | 已修：同 BUG-111，`enc.py` 全覆盖（71/71）。实测不 import 时 `print("✔")` 抛 `UnicodeEncodeError`，import 后正常 |
 | BUG-044 | 4 个字的 key 差异吞掉 35 处问题 | **2026-11-28 修**：key 收成常量（`R02_KEY` / `R07_KEY` …），`add()` 和 `RULE_ORDER` 共用；`add()` 记录「哪些 key 真被写过」，`RULE_ORDER` 里没实现的那条报 **✘ 规则未实现**而不是打勾。修后 `R02` 报 1 处、`R07` 报 66 处（审计时 34，代码长了）；顺带查出 **R03 / R11 根本没实现**（原来一直显示 ✔ 0 处） |
 | BUG-047 | `audit_ship` 清了 PYTHONPATH，`smoke_test` 又塞回去 | **2026-11-28 修（后半）**：`one_dragon_env()` 那半边本来就是好的（`one_dragon_home()` 走 `_first_dir`，会验目录存在）。真正的缺口是 `smoke_test` **没有 `PY` 守卫** —— 别人机器上 `PY=""` 会让 `subprocess.run([""])` 抛 `WinError 87`，报错完全不提「你没装 OneDragon」。其它 4 个起子进程的工具都有这个守卫。补上了，exit 2 + 明确指引 |
 | BUG-048 | `audit_self` 在干净副本里一行没跑却打勾 | **2026-11-28 修**：不再是「`MAINTENANCE.md` 不在就 `SystemExit(0)`」。那个提前退出**连规矩 1/2 也一起跳过**（比审计说的更严重）。现在 `MAINTENANCE.md` 可缺，检查照跑 |

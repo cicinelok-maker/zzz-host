@@ -8995,3 +8995,67 @@ class TestSmokeTestGuardsEmptyPython(unittest.TestCase):
         self.assertIn("SystemExit(2)", seg, "守卫里没有 exit 2")
         self.assertIn("check_config", seg,
                       "守卫里没告诉用户去看 check_config")
+
+class TestCostAssumptionsAreMarked(unittest.TestCase):
+    """`zzz_cost` 里「常量假设」的列要标出来（BUG-144/145 的收尾）。
+
+    ## 为什么
+
+    实测 `--all` 十三个角色：`高维 54` / `残蜕 9` / `蓄电池 380`
+    **每一行都一样** —— 因为它们和等级/进度无关：
+
+    · `data` / `relic`  代码里写着「假设 D/E/F 都还没满」
+    · `batt`            `WENGINE_BATT[1]` —— **音擎等级从来没被读过**
+
+    `state/core_status_<agent>.json` 里确实有 D/E/F，但它的 `unlocked`
+    含义是「已解锁」不是「已满级」，**推不出剩余成本**。
+
+    所以不拿它瞎猜，而是把那三列标成 `~`：
+    **看起来一样准的数字，不该长得一样。**
+    """
+
+    def test_estimate_marks_assumed_keys(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from zzz_cost import estimate
+        e = estimate("佩洛伊斯", 60)
+        self.assertIn("assumed", e, "estimate 没有标出假设项")
+        for k in ("data", "relic", "batt"):
+            self.assertIn(k, e["assumed"], f"{k} 应该被标成假设")
+
+    def test_output_uses_tilde(self):
+        import pathlib
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "zzz_cost.py").read_text(encoding="utf-8"))
+        self.assertIn("~{v}", code, "输出没有加 `~` 前缀")
+        self.assertIn("常量假设", code, "脚注没说明这三列是假设")
+
+
+class TestEveryToolFixesConsoleEncoding(unittest.TestCase):
+    """每个 `tools/*.py` 都要 `import enc` 或 `from core`（BUG-111/170）。
+
+    ## 为什么
+
+    中文 Windows 默认控制台是 **cp936（GBK）**，编不了 `✔ ✘ ⚠ █ ░ ▲`。
+    而项目大量打印这些。没修编码的脚本在默认控制台上
+    **第一次打印就 `UnicodeEncodeError` 崩掉，exit 1**。
+
+    实测踩过：`run_tests.py` 就是漏掉的那个，它有 6 行 `✔/✘` ——
+    **连「✔ 全部通过」都会崩**，而它是八项自检之一。
+    """
+
+    def test_all_tools_cover_encoding(self):
+        import re
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        missing = []
+        for f in sorted(root.glob("*.py")):
+            t = f.read_text(encoding="utf-8", errors="replace")
+            if re.search(r"^\s*import\s+enc\b", t, re.M) or \
+               re.search(r"^\s*from\s+core\b", t, re.M) or \
+               re.search(r"^\s*import\s+core\b", t, re.M):
+                continue
+            missing.append(f.name)
+        self.assertEqual(missing, [],
+                         f"这些工具没修控制台编码，GBK 控制台下会崩：{missing}")

@@ -11,6 +11,19 @@
 """
 import pathlib
 import re
+# **修控制台编码**（BUG-111 / BUG-170）。
+#
+# 中文 Windows 默认控制台是 **cp936（GBK）**，编不了 `✔ ✘ ⚠ █ ░ ▲`。
+# 而本文件会打印这些 —— 在没设 `PYTHONIOENCODING=utf-8` 的机器上，
+# **第一次打印就 `UnicodeEncodeError` 崩掉，exit 1**。
+#
+# 它原本是 71 个 tools/*.py 里**没修编码的 3 个之一**，
+# 而 `run_tests` 正好是八项自检之一 —— 崩了就是「假红」。
+import enc  # noqa: E402,F401  —— 只要 import，副作用就是修好编码
+
+import sys as _sys
+import pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parent))
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
 T = BASE / "tools"
