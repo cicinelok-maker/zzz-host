@@ -7,8 +7,8 @@
 
 | 工具 | 行数 | 用途 |
 |---|---|---|
-| `zzz_daily.py` | 914 | 日常总控：音擎→等级→转化→技能→核心技→驱动盘→刷本→训练回收　`参数 --from-targets --max --force-unknown --convert --run --resume` |
-| `zzz_grind.py` | 367 | 多轮收敛：反复跑到目标或电量耗尽　`参数 --force-unknown --run --rounds --target --wait-charge --patience` |
+| `zzz_daily.py` | 951 | 日常总控：音擎→等级→转化→技能→核心技→驱动盘→刷本→训练回收　`参数 --from-targets --max --force-unknown --convert --run --resume` |
+| `zzz_grind.py` | 360 | 多轮收敛：反复跑到目标或电量耗尽　`参数 --force-unknown --run --rounds --target --wait-charge --patience` |
 
 **怎么选**：
 - 想「一键养成一轮」→ `zzz_daily.py 佩洛伊斯 --run`
@@ -22,14 +22,14 @@
 |---|---|---|
 | `zzz_disc_v2.py` | 180 | 批量读仓库驱动盘 → JSON　`参数 --out` |
 | `zzz_disc_train.py` | 324 | 单盘读+判（read_disc / evaluate 被 status 复用）　`参数 --train --no-stop-loss --slots --limit --max-steps` |
-| `zzz_disc_cycle.py` | 455 | 升级→判定→换下→标记弃置→拆解 完整闭环　`参数 --train --recycle --keep-min --slots` |
+| `zzz_disc_cycle.py` | 463 | 升级→判定→换下→标记弃置→拆解 完整闭环　`参数 --train --recycle --keep-min --slots` |
 | `zzz_equip.py` | 392 | 装备/升级驱动盘（equip 带 --level 指定等级）　`子命令 upgrade/equip/show；参数 --slot --set --agent --level --dry` |
 | `zzz_plan.py` | 475 | 4+2 最优分配决策，可 --apply 直接换装　`参数 --apply --eff-loss-limit --secondary --out` |
-| `zzz_status.py` | 407 | 全状态总览：位号/等级/主属性/有效词条/达标度　`参数 --force-unknown --json` |
-| `zzz_tune.py` | 401 | 定向调律：音轨设定 + 定向分区 + 调律　`参数 --times --slot --dry` |
+| `zzz_status.py` | 433 | 全状态总览：位号/等级/主属性/有效词条/达标度　`参数 --force-unknown --json` |
+| `zzz_tune.py` | 434 | 定向调律：音轨设定 + 定向分区 + 调律　`参数 --times --slot --dry` |
 | `run_dismantle.py` | 162 | 批量拆解所有已弃置的驱动盘　`参数 --run` |
 | `disc_gaps.py` | 143 | 调律套装自动推导 + 升级中途止损　`参数 --agent` |
-| `filter_terms.py` | 96 | 角色有效词条 → 筛选面板选项映射 |
+| `filter_terms.py` | 102 | 角色有效词条 → 筛选面板选项映射 |
 
 ## 三、其他四系统（8 个）
 
@@ -41,21 +41,21 @@
 | `zzz_skill.py` | 303 | 技能升级　`参数 --agent --max --out` |
 | `zzz_skill_target.py` | 137 | 按岗位给技能目标等级（强攻/异常/击破…）　`参数 --all` |
 | `zzz_core.py` | 405 | 核心技读取/升级（A-F 六个圈）　`参数 --agent --goto --out --times` |
-| `zzz_wengine.py` | 571 | 音擎强化/进阶/改装　`子命令 read/up/recommend/auto；参数 --agent --times` |
-| `zzz_cost.py` | 261 | 养成成本表（EXP/证书/芯片/高维/蓄电池）　`参数 --all` |
+| `zzz_wengine.py` | 576 | 音擎强化/进阶/改装　`子命令 read/up/recommend/auto；参数 --agent --times` |
+| `zzz_cost.py` | 273 | 养成成本表（EXP/证书/芯片/高维/蓄电池）　`参数 --all` |
 
-## 四、刷本（3 个）
+## 四、刷本（2 个）
 
 | 工具 | 行数 | 用途 |
 |---|---|---|
 | `od_material_farm.py` | 368 | 刷本入口（--training/--challenge/--patrol）　`参数 --training --patrol --challenge --hunt --times --mission` |
 | `zzz_farm_plan.py` | 641 | 刷本计划：按材料缺口自动分配电量　`参数 --battery --convert --run` |
 
-## 五、辅助（4 个）
+## 五、辅助（3 个）
 
 | 工具 | 行数 | 用途 |
 |---|---|---|
-| `live.py` | 481 | 真机操作底层：识屏→点文字/模板→再截图确认　`参数 --probe --enter --enter-loop --click-text --click-tpl --shot` |
+| `live.py` | 490 | 真机操作底层：识屏→点文字/模板→再截图确认　`参数 --probe --enter --enter-loop --click-text --click-tpl --shot` |
 | `pick_agent.py` | 622 | 切换代理人（头像模板匹配）　`参数 --list` |
 | `selfcheck.py` | 153 | 兼容性自检（6 项） |
 
@@ -65,7 +65,7 @@
 |---|---|---|
 | `audit_all.py` | 166 | 全量体检：常量冲突/口径/系统/总控链路/状态文件 |
 | `audit_eff.py` | 39 | 逐行审计有效值计算口径 |
-| `audit_coords.py` | 65 | 坐标/阈值重复定义审计 |
+| `audit_coords.py` | 96 | 坐标/阈值重复定义审计 |
 | `smoke_test.py` | 203 | 全部 canonical 工具的冒烟测试　`参数 --only` |
 
 ## 七、分析/展示（4 个）
@@ -73,22 +73,22 @@
 | 工具 | 行数 | 用途 |
 |---|---|---|
 | `gap_analysis.py` | 70 | 距离小毕业还差多少，差在哪个位号 |
-| `explain_crit.py` | 83 | 命中率说明：全歪/部分/全中 |
-| `show_discs_v2.py` | 35 | 读盘结果展示 |
+| `explain_crit.py` | 114 | 命中率说明：全歪/部分/全中 |
+| `show_discs_v2.py` | 41 | 读盘结果展示 |
 | `cleanup_tools.py` | 270 | 工具清理（canonical 清单 → _legacy）　`参数 --apply` |
 
-## 八、核心库 `tools/core/`（17 个）
+## 八、核心库 `tools/core/`（46 个）
 
 | 模块 | 行数 | 职责 |
 |---|---|---|
 | `__init__.py` | 116 | 包声明 |
 | `agent_cfg.py` | 450 | 角色配置的统一入口：具体角色数据 → 职业模板回退。 |
 | `agent_name.py` | 220 | 角色名归一化：书名号 / 简称 / 繁简 / OCR 错字。 |
-| `anchors.py` | 489 | 页面指纹识别（21 个页面） |
-| `atomic.py` | 204 | 原子写：先写临时文件再 `os.replace`，避免半截 JSON。 |
+| `anchors.py` | 489 | 页面指纹识别（23 个页面） |
+| `atomic.py` | 305 | 原子写：先写临时文件再 `os.replace`，避免半截 JSON。 |
 | `characters.py` | 100 | 本地角色覆盖层。 |
-| `charge_plan.py` | 114 | 电量规划：今天能刷几次、先刷哪个、什么时候回满。 |
-| `cli.py` | 64 | 命令行解析的统一入口：**让「参数写错」和「配置缺失」分得开**（BUG-220）。 |
+| `charge_plan.py` | 131 | 电量规划：今天能刷几次、先刷哪个、什么时候回满。 |
+| `cli.py` | 120 | 命令行解析的统一入口：**让「参数写错」和「配置缺失」分得开**（BUG-220）。 |
 | `click.py` | 98 | 统一点击：点下去 → 验证结果 → 不对就换方式重试。 |
 | `cost_data.py` | 69 | 养成成本数据的**单一来源**（E2）。 |
 | `disc_cfg.py` | 241 | 驱动盘区域/阈值/坐标（唯一权威） |
@@ -104,13 +104,13 @@
 | `fingerprint.py` | 223 | 指纹采集 |
 | `flows.py` | 113 | 通用流程 |
 | `focus.py` | 122 | 窗口焦点保护。 |
-| `game_cfg.py` | 219 | 电量/刷本成本/卡片（唯一权威） |
+| `game_cfg.py` | 228 | 电量/刷本成本/卡片（唯一权威） |
 | `input.py` | 444 | 键鼠输入（键盘必须 SCANCODE） |
 | `inventory.py` | 142 | 材料库存记账。 |
-| `journal.py` | 84 | 任务日志（jsonl） |
-| `jsonout.py` | 87 | 统一的 --json 输出格式。 |
-| `locate.py` | 131 | 元素定位 |
-| `machine.py` | 824 | 状态机导航（43 条转移） |
+| `journal.py` | 122 | 任务日志（jsonl） |
+| `jsonout.py` | 90 | 统一的 --json 输出格式。 |
+| `locate.py` | 102 | 元素定位 |
+| `machine.py` | 824 | 状态机导航（57 条转移） |
 | `material_nav.py` | 320 | 材料弹窗 → 直接传送到获取副本。 |
 | `mission_map.py` | 110 | 实战模拟室 / 专业挑战室 / 恶名狩猎 的**子任务名**（来自 OneDragon 的 compendium）。 |
 | `paths.py` | 243 | 路径配置：把本机绝对路径变成可配置 + 自动探测。 |
@@ -120,9 +120,10 @@
 | `recovery.py` | 157 | 异常恢复 |
 | `slots.py` | 87 | 驱动盘位几何（环形 6 位 + 空位兜底） |
 | `state.py` | 333 | 读取角色状态的唯一入口（读不到时给清晰提示）。 |
+| `table.py` | 84 | 按**显示宽度**对齐的中文表格小工具（BUG-155）。 |
 | `tune_plan.py` | 151 | 修 tune_plan：定向调律的母盘成本是 6，不是 1。 |
-| `ui.py` | 183 | UI 封装（click/key/find/text） |
-| `vision.py` | 396 | 截图 + OCR（PPOCRv6） |
+| `ui.py` | 212 | UI 封装（click/key/find/text） |
+| `vision.py` | 415 | 截图 + OCR（PPOCRv6） |
 | `vocab.py` | 115 | 属性词表 + stat_name_of |
 | `weekly.py` | 115 | 周本 / 免费次数的电量模型。 |
 | `zh.py` | 170 | 繁简归一：游戏里同一个名字，OCR 有时读简体有时读繁体。 |

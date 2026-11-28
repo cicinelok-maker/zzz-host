@@ -99,13 +99,38 @@ def purpose_override(name: str) -> str:
     return M.get(name, "")
 
 
+def _n_anchors() -> int:
+    """`core/anchors.py` 里定义了几个页面锚点（BUG-195：别写死）。"""
+    import re as _re
+    src = (TOOLS / "core" / "anchors.py").read_text(encoding="utf-8",
+                                                   errors="replace")
+    # **注意类型注解**：实际写法是 `ANCHORS: list[Anchor] = [`
+    # —— 我第一版写 `^ANCHORS\s*=\s*\[` 数出 0 个。
+    m = _re.search(r"^ANCHORS\s*(?::[^=]+)?=\s*\[", src, _re.M)
+    if not m:
+        return 0
+    return len(_re.findall(r"^\s*Anchor\(", src[m.start():], _re.M))
+
+
+def _n_transitions() -> int:
+    """`core/machine.py` 里定义了几条状态转移（BUG-195：别写死）。"""
+    import re as _re
+    src = (TOOLS / "core" / "machine.py").read_text(encoding="utf-8",
+                                                    errors="replace")
+    # 实际写法是 `TRANSITIONS: list[Transition] = [` + 一堆 `Transition(...)`
+    m = _re.search(r"^TRANSITIONS\s*(?::[^=]+)?=\s*\[", src, _re.M)
+    if not m:
+        return 0
+    return len(_re.findall(r"^\s*Transition\(", src[m.start():], _re.M))
+
+
 def core_purpose(name: str) -> str:
     M = {
         "vision.py": "截图 + OCR（PPOCRv6）",
         "input.py": "键鼠输入（键盘必须 SCANCODE）",
         "ui.py": "UI 封装（click/key/find/text）",
-        "anchors.py": "页面指纹识别（21 个页面）",
-        "machine.py": "状态机导航（43 条转移）",
+        "anchors.py": f"页面指纹识别（{_n_anchors()} 个页面）",
+        "machine.py": f"状态机导航（{_n_transitions()} 条转移）",
         "fingerprint.py": "指纹采集",
         "slots.py": "驱动盘位几何（环形 6 位 + 空位兜底）",
         "vocab.py": "属性词表 + stat_name_of",
@@ -192,8 +217,17 @@ def main() -> int:
         ("七、分析/展示（4 个）", "gap_analysis.py explain_crit.py "
                              "show_discs_v2.py cleanup_tools.py"),
     ]
+    # **标题里的个数要算出来，不能写死**（BUG-195）。
+    #
+    # 原来写「驱动盘（10 个）」「核心库（17 个）」这种 ——
+    # 工具一变文档就过期，而**重跑生成器也不会自愈**（它照抄那个数）。
+    # `GROUPS` 的第二个元素就是名单本身，直接数它。
     for title, names in GROUPS:
-        out.append(f"## {title}")
+        _cnt = len(names.split())
+        # 标题形如「二、驱动盘（10 个）」—— 把括号里那个数换掉
+        import re as _re
+        _title = _re.sub(r"（\d+ 个）", f"（{_cnt} 个）", title)
+        out.append(f"## {_title}")
         out.append("")
         out.append("| 工具 | 行数 | 用途 |")
         out.append("|---|---|---|")
@@ -204,7 +238,8 @@ def main() -> int:
                                purpose_override(n), False))
         out.append("")
 
-    out.append("## 八、核心库 `tools/core/`（17 个）")
+    _n_core = len([f for f in (TOOLS / "core").glob("*.py")])
+    out.append(f"## 八、核心库 `tools/core/`（{_n_core} 个）")
     out.append("")
     out.append("| 模块 | 行数 | 职责 |")
     out.append("|---|---|---|")

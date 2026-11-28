@@ -11631,3 +11631,61 @@ class TestOnlyOneStopLoss(unittest.TestCase):
                       / "disc_gaps.py").read_text(encoding="utf-8"))
         self.assertIn("should_stop", code,
                       "disc_gaps 没引用 should_stop —— 演示在自说自话")
+
+class TestToolsDocCountsAreReal(unittest.TestCase):
+    """`TOOLS.md` 里的个数必须是**算出来的真值**，不是写死的（BUG-195）。
+
+    ## 病
+
+    `gen_tools_doc.py` 里写死了 10 个数字：
+
+        "anchors.py": "页面指纹识别（21 个页面）"      <- 真实 23
+        "machine.py": "状态机导航（43 条转移）"        <- 真实 57
+        "## 四、刷本（3 个）"                          <- 真实 2
+        "## 五、辅助（4 个）"                          <- 真实 3
+        "## 八、核心库 tools/core/（17 个）"           <- 真实 46
+
+    工具一变文档就过期，而**重跑生成器也不会自愈** —— 它照抄那个数。
+
+    ## 现在
+
+    全部改成算出来：分组数 `len(names.split())`、核心库数 `glob`、
+    页面数 `len(ANCHORS)`、转移数 `len(TRANSITIONS)`。
+
+    这条测试把文档和**运行时真值**绑在一起。
+    """
+
+    def _md(self):
+        import pathlib
+        f = pathlib.Path(__file__).resolve().parent.parent.parent / "TOOLS.md"
+        if not f.exists():
+            self.skipTest("没有 TOOLS.md")
+        return f.read_text(encoding="utf-8")
+
+    def test_anchor_and_transition_counts(self):
+        import sys
+        import re
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.anchors import ANCHORS
+        from core.machine import TRANSITIONS
+        md = self._md()
+        m = re.search(r"页面指纹识别（(\d+) 个页面）", md)
+        self.assertIsNotNone(m, "TOOLS.md 里找不到「页面指纹识别（N 个页面）」")
+        self.assertEqual(int(m.group(1)), len(ANCHORS),
+                         f"文档写 {m.group(1)} 个页面，实际 {len(ANCHORS)} 个")
+        m2 = re.search(r"状态机导航（(\d+) 条转移）", md)
+        self.assertIsNotNone(m2, "TOOLS.md 里找不到「状态机导航（N 条转移）」")
+        self.assertEqual(int(m2.group(1)), len(TRANSITIONS),
+                         f"文档写 {m2.group(1)} 条转移，实际 {len(TRANSITIONS)} 条")
+
+    def test_core_module_count(self):
+        import re
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        md = self._md()
+        real = len([f for f in (root / "core").glob("*.py")])
+        m = re.search(r"核心库 `tools/core/`（(\d+) 个）", md)
+        self.assertIsNotNone(m, "TOOLS.md 里找不到核心库个数")
+        self.assertEqual(int(m.group(1)), real,
+                         f"文档写 {m.group(1)} 个 core 模块，实际 {real} 个")
