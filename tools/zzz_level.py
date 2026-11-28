@@ -208,7 +208,15 @@ def do_ascend(ui: Ui, allow_convert: bool = False) -> tuple[bool, str]:
     if c:
         inp.click(c["cx"], c["cy"], wait=2.5)
         vs.frame(force=True)
-    return True, f"已晋升（{have}/{req}）"
+    # **要重新读一次材料，不能用点之前那组数**（BUG-045 的 10 处之一）。
+    #
+    # 原来 `return True, f"已晋升（{have}/{req}）"` —— `have`/`req` 是
+    # **点之前**读的。于是「点了确认但没升成」（材料被别的流程吃掉、
+    # 等级已满、点偏了）也照样返回 True 并报一组旧数字。
+    _have2, _req2 = read_material(vs)
+    if _have2 == have and _req2 == req:
+        return False, f"点了确认但材料没变化（{have}/{req}）—— 可能没升成"
+    return True, f"已晋升（{have}→{_have2}/{_req2}）"
 
 
 def parse_panel(vs: Vision, cur_level: int = -1) -> dict:

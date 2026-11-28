@@ -164,8 +164,19 @@ def main() -> int:
             if c:
                 inp.click(c["cx"], c["cy"], wait=2.0)
                 vs.frame(force=True)
-                print("  ✔ 已确认转化")
-                log.log(f"{slot}号", "转化", ok=True)
+                # **点完要确认弹窗真的关了**（BUG-045 的 10 处之一）。
+                #
+                # 原来点完直接 `print("✔ 已确认转化")` + `log(ok=True)` ——
+                # 而「点了确认」和「转化真的发生了」是两件事：
+                # 材料不足 / 数量不对 / 点偏了，三种情况都会让弹窗留着，
+                # 而这里照样报成功、照样记账。
+                _still = vs.find("确认", R_CONFIRM)
+                if _still:
+                    print("  ✘ 点了确认但弹窗还在 —— 不算转化成功")
+                    log.log(f"{slot}号", "转化", ok=False, detail="确认后弹窗未关")
+                else:
+                    print("  ✔ 已确认转化（弹窗已关）")
+                    log.log(f"{slot}号", "转化", ok=True)
                 done += 1
             else:
                 print("  找不到「确认」")

@@ -427,6 +427,13 @@ def set_hide_owned(ui: Ui, m: "Machine", hide: bool) -> bool:
         except Exception:
             time.sleep(0.4)
         vs.frame(force=True)
+        # **点完要看确认框关没关**（BUG-045 收尾）。
+        #
+        # `wait_still` 只是「等画面不动」，不是「确认生效了」——
+        # 弹窗卡住不动它也会返回。所以这里补一次真读屏。
+        if vs.find("确认", (600, 400, 1500, 900)):
+            print("    ✘ 点了「确认」但弹窗还在 —— 没生效")
+            return False
         return True
 
     want = "ON" if hide else "OFF"

@@ -8803,7 +8803,8 @@ class TestAuditPatternsRuleDIsNotBlind(unittest.TestCase):
         code = self._code_ap()
         self.assertIn('"vs.text("', code,
                       "验证判据不认 vs.text —— 会把「读完屏判结果」误报成没验证")
-        self.assertIn("_click_at + 9", code, "验证窗口又缩回 4 行了")
+        self.assertIn("_click_at + 12", code,
+                      "验证窗口又缩回去了 —— 点完之后常有 try/except wait_still")
 
     def test_has_ratchet_baseline(self):
         code = self._code_ap()
@@ -8815,3 +8816,49 @@ class TestAuditPatternsRuleDIsNotBlind(unittest.TestCase):
         code = self._code_ap()
         self.assertIn("sum(len(h) for key in results", code,
                       "_issues 又变回「数文件」了 —— 摘要会和上面自相矛盾")
+
+class TestConfirmClicksAreVerified(unittest.TestCase):
+    """**点了「确认」之后必须真读一次屏**，不能直接报成功（BUG-045 收尾）。
+
+    ## 原来有三处是这么写的
+
+        zzz_convert.py:165   点完 -> print("✔ 已确认转化") + log(ok=True)
+        zzz_level.py:209     点完 -> return True, f"已晋升（{have}/{req}）"
+                                    —— have/req 是**点之前**读的
+        zzz_wengine.py:154   点完 -> return 1, 0
+
+    三处的共同点：**报成功的依据是「点之前看到了按钮」**。
+    材料不足 / 弹窗卡住 / 点偏了，都照样报成功。
+
+    这类 bug 属于「谎报成功」——出了错看不出来，而且会写进记账。
+    """
+
+    def _src(self, name):
+        import pathlib
+        return _code((pathlib.Path(__file__).resolve().parent.parent
+                      / name).read_text(encoding="utf-8"))
+
+    def test_convert_verifies_dialog_closed(self):
+        code = self._src("zzz_convert.py")
+        i = code.find("已确认转化")
+        self.assertGreater(i, -1)
+        seg = code[max(0, i - 700):i + 100]
+        self.assertIn('find("确认"', seg,
+                      "zzz_convert 又变成「点完不验弹窗就报已确认转化」了")
+
+    def test_level_rereads_material(self):
+        code = self._src("zzz_level.py")
+        self.assertIn("read_material(vs)", code,
+                      "zzz_level 又用点之前读的材料数报「已晋升」了")
+
+    def test_wengine_verifies_dialog_closed(self):
+        code = self._src("zzz_wengine.py")
+        self.assertIn("弹窗还在", code,
+                      "zzz_wengine 又变成「点完不验就报强化成功」了")
+
+    def test_rule_d_baseline_is_zero(self):
+        """规则 D 的债务清完了 —— 基线是空的，新增一处就红。"""
+        code = _code((pathlib.Path(__file__).resolve().parent.parent
+                      / "audit_patterns.py").read_text(encoding="utf-8"))
+        self.assertIn("RULE_BASELINE: dict[str, int] = {}", code,
+                      "基线不是空的 —— 是不是又把债务攒回去了")

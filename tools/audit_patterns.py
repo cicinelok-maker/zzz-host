@@ -114,7 +114,15 @@ def rule_c(text: str):
 #: 这 10 处要逐处知道「期望画面是什么」才能补验证，不是机械活。
 #: 所以先用基线锁住：**只许减，不许增**。新增一处就红。
 #: 每修掉一处就把这个数字改小。
-RULE_BASELINE = {"D": 10}
+#: **现在是 0 —— 规则 D 的债务清完了**（2026-11-28）。
+#:
+#: 历史：规则 D 因为只看紧接的下一行而**整体失明**（BUG-045），
+#: 修好后第一次跑出 23 处；筛掉假阳性后剩 10 处真的；
+#: 又修掉 3 处「点了确认不验证」+ 认可 4 个项目自己的读屏封装，
+#: 最后把剩下的 3 处也修完 —— 现在是 0。
+#:
+#: 留着这个空 dict 是为了**保留机制**：以后新增一处就红。
+RULE_BASELINE: dict[str, int] = {}
 
 
 def rule_d(text: str):
@@ -173,12 +181,21 @@ def rule_d(text: str):
         #
         # 现在：窗口 8 行；而且**任何「重新读屏」都算验证**
         # （`vs.text(` / `vs.find(` 是判据，`frame(` 只是刷新不算）。
+        # 窗口 8 -> 12：点完之后常有一段 `try: wait_still / except: sleep`，
+        # 它会把真正的读屏推到第 9~11 行（实测 `pick_agent.py` 就是这样）。
         window = "\n".join(l.split("#")[0]
-                           for l in lines[_click_at + 1:_click_at + 9])
+                           for l in lines[_click_at + 1:_click_at + 12])
         verified = any(k in window for k in
                        ("anchors.is_", "click_verify", "click_until",
                         "in_panel(", "in_detail(", "__in_recommend",
-                        "vs.text(", "vs.find(", "vs.has("))
+                        "vs.text(", "vs.find(", "vs.has(",
+                        # **项目自己的读屏封装也要认**（BUG-045 收尾）。
+                        # 它们就是「点完看一眼」，只是不叫 vs.xxx：
+                        #   top_count(vs)      数已选张数
+                        #   _bottom_state(ui)  读底部栏状态
+                        #   read_material(vs)  读材料数量
+                        "top_count(", "_bottom_state(", "read_material(",
+                        "can_ascend("))
         if not verified:
             # 报**点击那一行**，不是「找按钮」那一行 +2 —— 现在两者
             # 可能隔着好几行（BUG-045），+2 会指到无关的行上。

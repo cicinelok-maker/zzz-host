@@ -150,8 +150,17 @@ def upgrade_loop_once(ui: Ui) -> tuple[int, int]:
         return 0, 0
     if "确认" in t or "材料返还" in t:
         c = vs.find("确认", (700, 500, 1400, 900))
-        if c:
-            inp.click(c["cx"], c["cy"], wait=2.4)
+        if not c:
+            return 0, 0
+        inp.click(c["cx"], c["cy"], wait=2.4)
+        vs.frame(force=True)
+        # **点完要看一眼「确认」还在不在**（BUG-045 的 10 处之一）。
+        #
+        # 原来 `if c: click(...)` 之后**无条件 `return 1, 0`** ——
+        # 报「强化成功」的依据只是「点之前看到了确认按钮」。
+        # 材料不足 / 网络卡 / 点偏了，都照样报 1。
+        if vs.find("确认", (700, 500, 1400, 900)):
+            return 0, 0
         return 1, 0
     return 0, 0
 
@@ -317,6 +326,12 @@ def equip_from_recommend(ui: Ui, pick_sig: bool) -> bool:
         if c:
             inp.click(c["cx"], c["cy"], wait=2.2)
             vs.frame(force=True)
+            # **点完要确认弹窗关了**（BUG-045 收尾）。
+            # 原来点完直接 `print("已装备") + return True` ——
+            # 依据只是「点之前看到了按钮」。
+            if vs.find("确认", (600, 400, 1500, 900)):
+                print("    ✘ 点了「确认」但弹窗还在 —— 没装备上")
+                return False
     print("    已装备")
     return True
 
