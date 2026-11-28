@@ -405,9 +405,20 @@ def call_tool(name: str, args: dict) -> tuple[str, bool]:
 
 # ============================================================ 协议
 
+#: **写 stdout 要加锁**（BUG-162）。
+#:
+#: 改成「工具在 worker 线程跑、协议响应在主线程发」之后，
+#: 两个线程可能同时 `_send` —— `json.dumps` 是原子的，但
+#: `write` + `flush` 不是。不加锁会**交错出半行 JSON**，
+#: 客户端那边就是 Parse error。
+_SEND_LOCK = __import__("threading").Lock()
+
+
 def _send(obj: dict) -> None:
-    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
+    line = json.dumps(obj, ensure_ascii=False) + "\n"
+    with _SEND_LOCK:
+        sys.stdout.write(line)
+        sys.stdout.flush()
 
 
 def _err(id_, code: int, message: str) -> None:
@@ -488,10 +499,74 @@ def handle(msg) -> None:
         _err(id_, -32601, f"unknown method: {method}")
 
 
+#: **单 worker 线程池**（BUG-162）。
+#:
+#: ## 病
+#:
+#: 原来是单线程同步：一个 `tools/call`（`zzz_daily_run` 要跑 40 分钟）
+#: 期间，`ping` / `tools/list` 全都在后面排队 —— 客户端会以为服务端死了。
+#:
+#: ## 为什么是「单 worker」而不是「线程池」
+#:
+#: 这里**只有一个 worker**，于是：
+#:   · **互斥天然成立** —— 任何时刻最多一个工具在跑，
+#:     不会出现「两个工具同时驱动游戏」（那正是 `core.atomic` 的单实例锁
+#:     和 BUG-176 要防的事）
+#:   · 但 `ping` / `tools/list` / `initialize` **走主线程**，立刻回
+#:
+#: 一个 worker 不是缺陷，是**故意的**：游戏只有一个，
+#: 两个工具同时点它只会互相踩。
+#:
+#: 忙的时候来的第二个 `tools/call` 会被明确拒绝（`-32000` + 说清在跑什么），
+#: 而不是排队 40 分钟。
+import queue as _queue
+import threading as _threading
+
+_REQ: "_queue.Queue[dict | None]" = _queue.Queue()
+
+
+def _worker() -> None:
+    """**唯一的**工具执行线程。"""
+    while True:
+        msg = _REQ.get()
+        if msg is None:                       # 收到哨兵 -> 退出
+            # 哨兵也要 `task_done()` —— 否则 `_REQ.join()` 永远不返回。
+            _REQ.task_done()
+            return
+        global _RUNNING
+        try:
+            handle(msg)
+        except Exception as e:                # 兜底：别让 worker 死掉
+            try:
+                _err(msg.get("id") if isinstance(msg, dict) else None,
+                     -32603, f"internal error: {type(e).__name__}: {e}")
+            except Exception:
+                pass
+        finally:
+            # **每个 `get()` 必须配一次 `task_done()`** ——
+            # 否则 `_REQ.join()`（退出前等活干完）**永远不返回**。
+            # 第一版就漏了这个，实测直接挂死。`queue.join()` 数的是
+            # `task_done()` 的次数，不是队列长度。
+            _REQ.task_done()
+            # **跑完必须清空**（不然第二个 tools/call 会被永久拒绝）。
+            #
+            # 第一版忘了这句 —— 实测第二个调用一直回
+            # 「另一个工具还在跑（xxx）」。**清理要放在 finally**：
+            # 工具抛异常也得清。
+            _RUNNING = None
+
+
+#: 当前在线程里跑着的工具名（`None` = 空闲）。用来在拒绝时说清在跑什么。
+_RUNNING: "str | None" = None
+
+
 def main() -> int:
     # 关掉可能的警告，免得污染 stdout
     import warnings
     warnings.filterwarnings("ignore")
+
+    _t = _threading.Thread(target=_worker, name="mcp-tool-worker", daemon=True)
+    _t.start()
 
     for line in sys.stdin:
         line = line.strip()
@@ -509,7 +584,44 @@ def main() -> int:
             # JSON-RPC 2.0：解析失败回 `-32700 Parse error`，id 用 null。
             _err(None, -32700, f"Parse error: {e.msg if hasattr(e, 'msg') else e}")
             continue
-        handle(msg)
+
+        # **工具调用走 worker，协议响应走主线程**（BUG-162）。
+        #
+        # 只有 `tools/call` 会慢（它可能跑 40 分钟），
+        # 而 `ping` / `initialize` / `tools/list` 都是内存操作 ——
+        # 后者**必须**立刻回，否则客户端判定服务端卡死。
+        global _RUNNING
+        is_call = (isinstance(msg, dict)
+                   and msg.get("method") == "tools/call")
+        if not is_call:
+            handle(msg)
+            continue
+
+        if _RUNNING is not None:
+            # **忙就明确拒绝，别排队 40 分钟**。
+            _err(msg.get("id"), -32000,
+                 f"另一个工具还在跑（{_RUNNING}）—— 这里**故意**只有一个 worker："
+                 f"游戏只有一个，两个工具同时点它只会互相踩。"
+                 f"等它结束，或者先把它停掉。")
+            continue
+
+        _RUNNING = ((msg.get("params") or {}).get("name") or "?")
+        _REQ.put(msg)
+
+    # **stdin 关了要把队列里的活干完**（BUG-162）。
+    #
+    # 第一版忘了这里 —— 实测发 `tools/call` 之后立刻 EOF：
+    # main 直接 `return 0`，而 worker 是 **daemon 线程**，
+    # 进程退出时它被**当场杀掉**，于是**那个调用的结果永远没发出去**。
+    #
+    # 客户端看到的是「请求发了，没有任何响应，连接关了」——
+    # 比报错更糟（它没法区分「失败了」和「还在跑」）。
+    #
+    # 这里 `join()` 等队列清空，再放哨兵让 worker 退出。
+    # 用一个宽一点的超时兜底：真卡住的工具不该让进程永不退出。
+    _REQ.join()
+    _REQ.put(None)
+    _t.join(timeout=10)
     return 0
 
 

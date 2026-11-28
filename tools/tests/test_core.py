@@ -12117,3 +12117,84 @@ class TestCoreImportsAreLazy(unittest.TestCase):
         d = set(dir(core))
         for name in ("Vision", "Input", "Ui", "Machine", "anchors"):
             self.assertIn(name, d, f"dir(core) 里没有 {name}")
+
+class TestMcpStaysResponsive(unittest.TestCase):
+    """MCP 服务器在跑工具时**仍然要能回 ping**（BUG-162）。
+
+    ## 病
+
+    原来是**单线程同步**循环：一个 `tools/call`（`zzz_daily_run` 要跑 40 分钟）
+    期间，`ping` / `tools/list` 全都在后面排队 —— **客户端会以为服务端死了**。
+
+    ## 修法：单 worker 线程池
+
+    只有 `tools/call` 进队列，`ping` / `initialize` / `tools/list` 走主线程立刻回。
+
+    **一个 worker 不是缺陷，是故意的**：游戏只有一个，两个工具同时点它
+    只会互相踩（那正是 `core.atomic` 的单实例锁和 BUG-176 要防的事）。
+    忙的时候来的第二个 `tools/call` 会被**明确拒绝**（`-32000` + 说清在跑什么），
+    而不是排队 40 分钟。
+
+    ## 过程中踩的三个坑（都在这条测试的射程里）
+
+    ① `_RUNNING` 跑完不清空 -> 第二个调用被**永久拒绝**
+    ② worker 是 daemon 线程，stdin 一关 main 就 `return`，**结果永远发不出去**
+       -> 退出前要 `_REQ.join()`
+    ③ `_REQ.join()` **永远不返回** —— 因为 worker 从没调 `task_done()`
+       （`queue.join()` 数的是 `task_done()` 次数，不是队列长度）
+    """
+
+    def _run(self, lines, timeout=120):
+        import subprocess
+        import sys
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        inp = "\n".join(json.dumps(x, ensure_ascii=False) for x in lines) + "\n"
+        r = subprocess.run([sys.executable, "-u", "tools/zzz_mcp.py"],
+                           cwd=str(root), input=inp, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace",
+                           timeout=timeout)
+        seen = {}
+        for line in (r.stdout or "").splitlines():
+            try:
+                o = json.loads(line)
+            except Exception:
+                continue
+            seen[o.get("id")] = ("result" if "result" in o
+                                 else f"error{o.get('error',{}).get('code')}")
+        return r.returncode, seen
+
+    def test_ping_answered_immediately(self):
+        rc, seen = self._run([
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+            {"jsonrpc": "2.0", "id": 2, "method": "ping"},
+        ])
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen.get(2), "result", "ping 没回（或回的不是 result）")
+
+    def test_tool_call_result_is_delivered(self):
+        """**这条守的是「结果不丢」** —— stdin 一关就退出的话它会缺。"""
+        rc, seen = self._run([
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": "zzz_list_agents", "arguments": {}}},
+        ])
+        self.assertEqual(rc, 0)
+        self.assertIn(1, seen,
+                      "tools/call 的**结果没发出来** —— "
+                      "多半是 worker 是 daemon 线程、main 先退了。退出前要 `_REQ.join()`")
+
+    def test_second_call_is_rejected_not_queued(self):
+        """忙的时候第二个 `tools/call` 要**立刻拒绝**，不是排队。"""
+        rc, seen = self._run([
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": "zzz_list_agents", "arguments": {}}},
+            {"jsonrpc": "2.0", "id": 2, "method": "ping"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+             "params": {"name": "zzz_list_agents", "arguments": {}}},
+        ])
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen.get(2), "result", "ping 被工具调用堵住了")
+        self.assertEqual(seen.get(1), "result", "第一个 tools/call 的结果丢了")
+        self.assertEqual(seen.get(3), "error-32000",
+                         f"第二个 tools/call 应该被拒（-32000），实际 {seen.get(3)}")
