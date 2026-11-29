@@ -1458,3 +1458,86 @@ audit_lessons --strict
 | **BUG-116** 五脚本恒 exit 0 | **已修**（有真违规会红，实测过）<br>审计建议的 `audit_ship`「扫输出问题行」**故意不采纳** —— 会假红 |
 | **BUG-138** `cleanup_tools` 搬活模块 | **已修**（`core/` 整目录硬保护 + 依赖检查 + 默认预演） |
 
+---
+
+# 144 条清单：P1 第一批（4 条）
+
+## BUG-076 `zzz_gap --run` 会真刷本却没有 destructive 标记 —— **真 bug，修了**
+
+实测 `tools.json` 里 `zzz_gap` 是 **`"destructive": false`**，而 `--run` 会调
+`od_material_farm --run`，**真花电量**；`--then-build` 还会接着花材料。
+
+**`destructive` 不是装饰**：`--help` 据此打警告，`gen_manifest` 把它写进
+`tools.json` 给接手的 agent 看。**标 false 等于告诉调用方「随便跑」。**
+
+改成 `_Parser(destructive=True, ...)`，重生成 `tools.json` 后确认
+`zzz_gap destructive = True`，全仓 destructive 工具 **16 -> 17 个**。
+
+## BUG-078 `fingerprint.load` 吞异常 -> **整库覆盖成一条** —— 真 bug，修了
+
+```python
+def load():
+    try: return json.loads(STORE.read_text(...))
+    except Exception: pass        # 文件坏了 = 当成「没有指纹」
+    return {}
+```
+
+而 `capture()` 是这么用的：
+
+```
+data = load()          # 文件坏了 -> {}
+data[name] = {...}     # 只加这一条
+save(data)             # **把整个库覆盖成一条**
+```
+
+**「库文件坏了一次」于是变成「整库永久只剩最后一次录的那条」。**
+
+**两道闸**：
+1. `load()`：文件**存在但读不了** -> **备份成 `.corrupt`**（原始数据还在磁盘上）+ 警告。
+   文件**不存在**才返回 `{}`（那是正常的：还没录过）
+2. `save()`：新库条数**少于旧库一半**且旧库非空 -> **拒绝写入**并打印
+
+**变异验证**：拆掉任一闸 -> `run_tests exit=1`（两道都验了，都红了）。
+
+## BUG-098 `test_formula_caps_at_six_discs` 是数学恒等式 —— 真 bug，修了
+
+```python
+_rest = n_empty - _n_main - _n_sec
+got = _n_main + _n_sec + _rest        # 恒等于 n_empty
+self.assertEqual(got, want)           # 而 want 也恒等于 n_empty
+```
+
+**它没有调用任何被测函数** —— 只是把 `n_empty` 算了两遍再比。
+`per = 4` 那行**定义了从未使用**，`got` 里根本没有它。
+
+**改成真调 `core.farm_gap.analyze`**：6 个空位 + 候选副套，
+断言缺口数 **≤ 6**（不是 6×候选数），且不等于 `6 × n_alts`。
+
+**变异验证**：让 `analyze` 按候选套数乘 -> `exit=1`，
+报错是「6 个空位算出了 18 个缺口 —— 超过 6 说明被候选套数（3 个）乘了」。
+
+## BUG-100 `run_tests` 仍未用 `wasSuccessful()` —— **已修（等价实现）**
+
+实测 `wasSuccessful` 仍然是 `False`，但**我的 A4 修法用的是等价实现**：
+
+```python
+bad = len(result.failures) + len(result.errors)
+bad += len(getattr(result, "unexpectedSuccesses", []))
+```
+
+`wasSuccessful()` 的定义就是 `failures == errors == unexpectedSuccesses == 0`。
+**分开数还多一层好处**：能知道**是哪一类**（报错说得出「N 个失败」而不是一个布尔）。
+
+**所以这条按「已修」记，不为了对齐名字去改成 `wasSuccessful()`。**
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-076** | **修了**（`destructive=True`，16->17） |
+| **BUG-078** | **修了**（两道闸 + 变异验证） |
+| **BUG-098** | **修了**（恒等式 -> 真调 `analyze` + 变异验证） |
+| **BUG-100** | **已修**（A4 的等价实现） |
+
+测试 585 -> 587（`TestFingerprintDoesNotWipeStore` 2 个用例）。
+

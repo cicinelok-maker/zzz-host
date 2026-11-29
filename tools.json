@@ -949,7 +949,7 @@
    ],
    "requires": [],
    "idempotent": true,
-   "destructive": false
+   "destructive": true
   },
   {
    "name": "zzz_grind",

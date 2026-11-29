@@ -88,17 +88,72 @@ def _usable(t: str) -> bool:
 
 
 def load() -> dict:
-    if STORE.exists():
-        try:
-            return json.loads(STORE.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+    """读指纹库。**读坏了要喊**，不能静默返回空（BUG-078，2026-11-29）。
+
+    ## 原来这一行会导致**整库丢失**
+
+    ```python
+    try:
+        return json.loads(STORE.read_text(...))
+    except Exception:
+        pass          # <- 文件坏了 = 当成「没有指纹」
     return {}
+    ```
+
+    而 `capture()` 是这么用的：
+
+        data = load()          # 文件坏了 -> {}
+        data[name] = {...}     # 只加这一条
+        save(data)             # **把整个库覆盖成一条**
+
+    于是「库文件坏了一次」变成「**整库永久只剩最后一次录的那条**」。
+
+    ## 现在
+
+    · 文件**不存在** -> 返回 `{}`（这是正常的：还没录过）
+    · 文件**存在但读不了** -> 把坏文件**备份**成 `.corrupt`，打印警告，
+      然后返回 `{}` —— 至少原始数据还在磁盘上
+    """
+    if not STORE.exists():
+        return {}
+    try:
+        d = json.loads(STORE.read_text(encoding="utf-8"))
+        if not isinstance(d, dict):
+            raise ValueError(f"顶层不是 dict（是 {type(d).__name__}）")
+        return d
+    except Exception as e:
+        try:
+            bak = STORE.with_suffix(STORE.suffix + ".corrupt")
+            STORE.replace(bak)
+            print(f"  ⚠ 指纹库读不了（{type(e).__name__}: {e}）")
+            print(f"     已备份成 {bak.name} —— **不是删掉**，原始数据还在")
+        except Exception:
+            print(f"  ⚠ 指纹库读不了：{type(e).__name__}: {e}")
+        return {}
 
 
 def save(data: dict) -> None:
+    """写指纹库。**入库条数骤降要拦下来**（BUG-078，2026-11-29）。
+
+    和 `load()` 是同一件事的两半：`load()` 读坏了返回 `{}`，
+    `capture()` 加一条，`save()` 就把整库覆盖成一条。
+
+    `load()` 那边已经会备份坏文件了，这里再加一道：
+    **新库比旧库少了超过一半且旧库非空** -> 拒绝写入并打印。
+
+    真要重建就先把 `state/fingerprints.json` 挪走 —— 显式，而不是「跑着跑着就没了」。
+    """
     STORE.parent.mkdir(parents=True, exist_ok=True)
     from core import atomic as _atomic
+    try:
+        old = load()
+    except Exception:
+        old = {}
+    if old and len(data) * 2 < len(old):
+        print(f"  ⚠ 拒绝写指纹库：新库 {len(data)} 条，旧库 {len(old)} 条 —— "
+              f"**少了一半以上**")
+        print(f"     如果确实要重建，先把 {STORE.name} 挪走再跑。")
+        return
     _atomic.write_json(STORE, data)
 
 

@@ -25,7 +25,7 @@
 | `zzz_disc_cycle.py` | 463 | 升级→判定→换下→标记弃置→拆解 完整闭环　`参数 --train --recycle --keep-min --slots` |
 | `zzz_equip.py` | 392 | 装备/升级驱动盘（equip 带 --level 指定等级）　`子命令 upgrade/equip/show；参数 --slot --set --agent --level --dry` |
 | `zzz_plan.py` | 475 | 4+2 最优分配决策，可 --apply 直接换装　`参数 --apply --eff-loss-limit --secondary --out` |
-| `zzz_status.py` | 433 | 全状态总览：位号/等级/主属性/有效词条/达标度　`参数 --force-unknown --json` |
+| `zzz_status.py` | 438 | 全状态总览：位号/等级/主属性/有效词条/达标度　`参数 --force-unknown --json` |
 | `zzz_tune.py` | 434 | 定向调律：音轨设定 + 定向分区 + 调律　`参数 --times --slot --dry` |
 | `run_dismantle.py` | 193 | 批量拆解所有已弃置的驱动盘　`参数 --run` |
 | `disc_gaps.py` | 152 | 调律套装自动推导 + 升级中途止损　`参数 --agent` |
@@ -66,7 +66,7 @@
 | `audit_all.py` | 169 | 全量体检：常量冲突/口径/系统/总控链路/状态文件 |
 | `audit_eff.py` | 42 | 逐行审计有效值计算口径 |
 | `audit_coords.py` | 99 | 坐标/阈值重复定义审计 |
-| `smoke_test.py` | 203 | 全部 canonical 工具的冒烟测试　`参数 --only` |
+| `smoke_test.py` | 229 | 全部 canonical 工具的冒烟测试　`参数 --only` |
 
 ## 七、分析/展示（4 个）
 
@@ -102,16 +102,16 @@
 | `farm_cmd.py` | 156 | 副本名 → od_material_farm 参数：**唯一的实现，给多个工具共用**。 |
 | `farm_gap.py` | 201 | 刷本按缺口：根据当前状态算「今天该刷哪个本、刷几次」。 |
 | `farm_log.py` | 182 | 刷本日志 `state/farm_log.json` 的**唯一读写入口**（RT-08）。 |
-| `fingerprint.py` | 223 | 指纹采集 |
+| `fingerprint.py` | 278 | 指纹采集 |
 | `flows.py` | 113 | 通用流程 |
 | `focus.py` | 122 | 窗口焦点保护。 |
 | `game_cfg.py` | 228 | 电量/刷本成本/卡片（唯一权威） |
-| `input.py` | 460 | 键鼠输入（键盘必须 SCANCODE） |
+| `input.py` | 500 | 键鼠输入（键盘必须 SCANCODE） |
 | `inventory.py` | 142 | 材料库存记账。 |
 | `journal.py` | 163 | 任务日志（jsonl） |
 | `jsonout.py` | 90 | 统一的 --json 输出格式。 |
 | `locate.py` | 102 | 元素定位 |
-| `machine.py` | 824 | 状态机导航（57 条转移） |
+| `machine.py` | 835 | 状态机导航（57 条转移） |
 | `material_nav.py` | 320 | 材料弹窗 → 直接传送到获取副本。 |
 | `mission_map.py` | 110 | 实战模拟室 / 专业挑战室 / 恶名狩猎 的**子任务名**（来自 OneDragon 的 compendium）。 |
 | `paths.py` | 243 | 路径配置：把本机绝对路径变成可配置 + 自动探测。 |
@@ -120,7 +120,7 @@
 | `progress.py` | 86 | 进度记录 |
 | `recovery.py` | 213 | 异常恢复 |
 | `slots.py` | 99 | 驱动盘位几何（环形 6 位 + 空位兜底） |
-| `state.py` | 388 | 读取角色状态的唯一入口（读不到时给清晰提示）。 |
+| `state.py` | 421 | 读取角色状态的唯一入口（读不到时给清晰提示）。 |
 | `table.py` | 84 | 按**显示宽度**对齐的中文表格小工具（BUG-155）。 |
 | `tune_plan.py` | 151 | 修 tune_plan：定向调律的母盘成本是 6，不是 1。 |
 | `ui.py` | 233 | UI 封装（click/key/find/text） |

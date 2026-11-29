@@ -646,7 +646,14 @@ def do_farm(rows: list[dict], max_elec: int = 240, run_it: bool = False,
 
 
 def main() -> int:
-    ap = _Parser(
+    # **`--run` 会真刷本（花电量）**（BUG-076，2026-11-29）。
+    #
+    # `tools.json` 里原来写着 `"destructive": false` —— 而 `--run` 会调
+    # `od_material_farm --run`，**真花电量**；`--then-build` 还会接着花材料。
+    #
+    # `destructive` 不是装饰：`--help` 据此打警告，`gen_manifest` 把它写进
+    # `tools.json` 给接手的 agent 看。标 false 等于告诉调用方「随便跑」。
+    ap = _Parser(destructive=True,
         description="通用养成链条：读游戏缺口 → 排副本 → 出计划")
     ap.add_argument("agent", help="角色名")
     ap.add_argument("--json", action="store_true")

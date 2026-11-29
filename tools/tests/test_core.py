@@ -5413,24 +5413,54 @@ class TestDiscGapNotMultipliedBySets(unittest.TestCase):
                          f"L{bad} 还在「遍历套装 × 全部空位」—— 盘数会虚高")
 
     def test_formula_caps_at_six_discs(self):
-        """6 空位 + 4 候选套，总盘数应该等于 6×per，不是 24×per。"""
-        per = 4
-        for n_empty, n_sets, want in (
-            (6, 4, 6),      # 满配：4 件套 + 2 件套 = 6
-            (6, 1, 6),      # 只有四件套：4 件套 + 2 个无归属位号，还是要 6 个盘
-            (2, 1, 2),      # 只空 2 位
-            (1, 4, 1),      # 只空 1 位
-            (6, 4, 6),      # 4 个候选套也只算 1 个两件套 —— 不能乘 4
-        ):
-            _main = "A" if n_sets else ""
-            _secs = ["B"] * max(0, n_sets - 1) if n_sets > 1 else []
-            _n_main = min(n_empty, 4) if _main else 0
-            _n_sec = min(n_empty - _n_main, 2) if _secs else 0
-            _rest = n_empty - _n_main - _n_sec
-            got = _n_main + _n_sec + _rest
-            self.assertEqual(got, want,
-                             f"空{n_empty} 候选{n_sets} 应该总共 {want} 件，实际 {got}")
+        """6 空位 + 4 候选副套 -> 缺口**不能是 6×4=24**（D13）。
 
+        ## 原来这条是**数学恒等式，永远通过**（BUG-098）
+
+        ```python
+        _rest = n_empty - _n_main - _n_sec
+        got = _n_main + _n_sec + _rest        # 恒等于 n_empty
+        self.assertEqual(got, want)           # 而 want 也恒等于 n_empty
+        ```
+
+        它**没有调用任何被测函数** —— 只是把 `n_empty` 算了两遍再比。
+        `per = 4` 那行定义了**从未使用**，`got` 里根本没有它。
+
+        ## 现在：真调 `core.farm_gap.analyze`
+
+        给 6 个空位、角色配 4 个候选副套，断言缺口数**不超过 6**
+        （也就是没有被候选套数乘成 24），并且每个缺口的 `set` 都是**主套**
+        （不是「每个候选套一份」）。
+        """
+        import json
+        import pathlib
+        import sys
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.farm_gap import analyze
+
+        meta = json.loads((pathlib.Path(__file__).resolve().parent.parent
+                           / "disc_meta.json").read_text(encoding="utf-8"))
+        # 找一个候选副套 >= 2 的角色
+        agent = None
+        for name, cfg in (meta.get("角色") or {}).items():
+            alts = cfg.get("两件套候选") or cfg.get("二件套候选") or []
+            if alts and cfg.get("四件套"):
+                agent = name
+                break
+        self.assertIsNotNone(agent, "没有配了四件套+副套的角色")
+
+        slots = [{"slot": i, "set": "", "level": 0, "main": "",
+                  "eff": 0.0} for i in range(1, 7)]
+        gaps = analyze(agent, slots)
+
+        n_alts = len((meta["角色"][agent].get("两件套候选")
+                      or meta["角色"][agent].get("二件套候选") or []))
+        self.assertLessEqual(
+            len(gaps), 6,
+            f"6 个空位算出了 {len(gaps)} 个缺口 —— 超过 6 说明被候选套数"
+            f"（{n_alts} 个）乘了")
+        self.assertNotEqual(len(gaps), 6 * n_alts,
+                            "缺口被「空位数 × 候选套装数」乘了（D13 原病）")
 
 class TestReadOnlyDoesNotStealFocus(unittest.TestCase):
     """只读工具不该要求管理员、也不该抢前台（D7）。
@@ -13214,3 +13244,82 @@ class TestAnchorOrderPreventsHijack(unittest.TestCase):
                         "技能页没有正向必现词")
         self.assertTrue(base.must or base.any_of or base.must_re,
                         "基础页没有正向必现词")
+
+class TestFingerprintDoesNotWipeStore(unittest.TestCase):
+    """指纹库读坏了不能**把整库覆盖成一条**（BUG-078）。
+
+    ## 原来这个组合会永久丢数据
+
+    ```python
+    def load():
+        try: return json.loads(STORE.read_text(...))
+        except Exception: pass        # 文件坏了 = 当成「没有指纹」
+        return {}
+    ```
+
+    而 `capture()` 是这么用的：
+
+        data = load()          # 文件坏了 -> {}
+        data[name] = {...}     # 只加这一条
+        save(data)             # **把整个库覆盖成一条**
+
+    「库文件坏了一次」于是变成「**整库永久只剩最后一次录的那条**」。
+
+    ## 现在两道闸
+
+    ① `load()`：文件**存在但读不了** -> 备份成 `.corrupt`（原始数据还在磁盘上）
+    ② `save()`：新库条数**少于旧库一半**且旧库非空 -> **拒绝写入**
+    """
+
+    def test_load_backs_up_corrupt_file(self):
+        import importlib
+        import json
+        import pathlib
+        import sys
+        import tempfile
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import fingerprint as fp
+
+        old_store = fp.STORE
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="fp_"))
+        try:
+            fake = tmp / "fingerprints.json"
+            fake.write_text("{ 这不是 json", encoding="utf-8")
+            fp.STORE = fake
+            got = fp.load()
+            self.assertEqual(got, {}, "读坏了应该返回空")
+            bak = fake.with_suffix(fake.suffix + ".corrupt")
+            self.assertTrue(bak.exists(),
+                            "读坏了的库**没有备份** —— 原始数据会永久丢")
+            self.assertIn("这不是 json", bak.read_text(encoding="utf-8"))
+        finally:
+            fp.STORE = old_store
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_save_refuses_to_shrink_library(self):
+        import pathlib
+        import sys
+        import tempfile
+        import json
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import fingerprint as fp
+
+        old_store = fp.STORE
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="fp2_"))
+        try:
+            fake = tmp / "fingerprints.json"
+            # 旧库 6 条
+            fake.write_text(json.dumps({f"页{i}": {"a": 1} for i in range(6)},
+                                       ensure_ascii=False), encoding="utf-8")
+            fp.STORE = fake
+            # 新库只有 1 条 -> 应该被拒
+            fp.save({"世界": {"a": 1}})
+            after = json.loads(fake.read_text(encoding="utf-8"))
+            self.assertEqual(len(after), 6,
+                             f"整库被覆盖成 {len(after)} 条了 —— "
+                             f"「库坏一次」变成「永久只剩一条」")
+        finally:
+            fp.STORE = old_store
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
