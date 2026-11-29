@@ -13473,3 +13473,73 @@ class TestDungeonTablesAreHonest(unittest.TestCase):
             self.assertIsInstance(r, dict, f"{m} 没路由出结果")
             self.assertIn("专业挑战室", r.get("副本") or "",
                           f"{m} 被路由到了 {r.get('副本')} —— 应该是专业挑战室")
+
+class TestRoleLookupHasFallback(unittest.TestCase):
+    """读角色「职业」必须**有 定位 兜底**（BUG-031 / BUG-146 同一族）。
+
+    ## 数据分布是最要命的地方
+
+    ```
+    disc_meta.json 的 64 个角色：
+      有「定位」: 64/64
+      有「岗位」:  7/64        <- 只有 7 个
+    ```
+
+    ## 「岗位 vs 定位」不是矛盾，是**分工**
+
+    | 用途 | 字段 |
+    |---|---|
+    | **认证章/音擎**（副本路由） | **`定位`** —— `ASCEND_DRILL` 的 key 就是锋御/命破/强攻/击破/异常/支援/防护，那是**定位**的名字 |
+    | **技能目标**（按职业推荐） | **`岗位` -> `定位`** |
+
+    BUG-031 说「潘引壶 岗位=支援 与 定位=防护 冲突，会刷错本」——
+    **不成立**：认证章那条路 `zzz_gap.py:115` 和 `zzz_farm_plan.py:186`
+    **都读 `定位`**（-> 防护演练）。
+
+    ## 真正的 bug 在 `zzz_farm_plan.py:198`
+
+    ```python
+    role = cfg.get("岗位", "强攻").split("/")[0]     # 57/64 落到「强攻」
+    ```
+
+    `zzz_skill_target.py:109-114` 的注释记着**同一个坑**（BUG-146）：
+    「原来只读「岗位」，57 个角色静默落到 DEFAULT_ROLE，拿到一份和它职业
+    无关的技能升级推荐 —— **输出看着正常，看不出来**。」
+
+    **那边修了，这边没修。** 实测：57 个角色的技能芯片缺口按「强攻」算。
+
+    现在改成 `cfg.get("岗位") or cfg.get("定位") or "强攻"` —— **0 个**会落默认。
+    """
+
+    def test_every_role_read_has_mingwei_fallback(self):
+        """源码里不能有 `cfg.get("岗位", <字面量默认>)` 这种读法。"""
+        import pathlib
+        import re
+        tools = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for f in tools.rglob("*.py"):
+            if f.name.startswith("test") or "_legacy" in str(f):
+                continue
+            src = f.read_text(encoding="utf-8", errors="replace")
+            for n, line in enumerate(src.splitlines(), 1):
+                if line.strip().startswith("#"):
+                    continue
+                # get("岗位", <非空字面量>) —— 没有 or 兜底
+                for m in re.finditer(r'\.get\("岗位",\s*"[^"]+"\)', line):
+                    if "or " not in line:
+                        bad.append(f"{f.name}:{n}  {line.strip()[:70]}")
+        self.assertEqual(
+            bad, [],
+            "这些地方读「岗位」时没有 `定位` 兜底 —— "
+            "57/64 角色会静默落到默认职业，技能目标算错：\n  " + "\n  ".join(bad))
+
+    def test_all_characters_resolve_to_a_role(self):
+        """64 个角色每一个都能解析出职业（不能落到默认）。"""
+        import json
+        import pathlib
+        meta = json.loads((pathlib.Path(__file__).resolve().parent.parent
+                           / "disc_meta.json").read_text(encoding="utf-8"))
+        miss = [n for n, c in (meta.get("角色") or {}).items()
+                if not (c.get("岗位") or c.get("定位"))]
+        self.assertEqual(miss, [],
+                         f"{len(miss)} 个角色既没「岗位」也没「定位」，会落到默认：{miss[:10]}")

@@ -195,7 +195,18 @@ def collect() -> dict[str, dict]:
                 _unk.add(name)
         except Exception:
             pass
-        role = cfg.get("岗位", "强攻").split("/")[0]
+        # **先看「岗位」，没有就用「定位」**（和 `zzz_skill_target.py:115` 对齐）。
+        #
+        # 原来只有 `cfg.get("岗位", "强攻")` —— 而 `disc_meta.json` 里
+        # **有「岗位」的只有 7/64 角色**，剩下 57 个**静默落到「强攻」**，
+        # 拿到一份和它职业无关的技能目标 → 技能芯片的缺口**算错**。
+        #
+        # `zzz_skill_target.py:109-114` 的注释记着同一个坑（BUG-146）：
+        # 「原来只读「岗位」，57 个角色静默落到 DEFAULT_ROLE，
+        #   拿到一份和它职业无关的技能升级推荐 —— **输出看着正常，看不出来**。」
+        # **那边修了，这边没修。**
+        role = (cfg.get("岗位") or cfg.get("定位")
+                or "强攻").split("/")[0]
         tgt = SKILL_TARGETS.get(role, SKILL_TARGETS["强攻"])
         skills = st.get("skills") or {}
         gap = 0
