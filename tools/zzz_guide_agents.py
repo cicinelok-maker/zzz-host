@@ -83,6 +83,44 @@ def _names(vs) -> list[str]:
     return out
 
 
+def names_look_like_agents(names, known) -> tuple[bool, str]:
+    """名单**像不像角色名**。返回 `(能用, 原因)`。
+
+    ## 为什么需要这个（BUG-014，2026-11-29）
+
+    点 ⊞ 之后**不验证面板真的开了** —— 而面板没开时，OCR 从正文里
+    读到的是一堆 2~8 字的中文（「攻击力」「穿透率」「暴击率」…），
+    那些会被当成角色名**写进 `guide_agents.json`**。
+
+    而这个文件是「哪些角色有攻略」的唯一来源 —— 写脏了，
+    `--diff` / `zzz_agent_plan` 全部跟着错。
+
+    ## 为什么抽成函数
+
+    第一版我把检查**写死在 `main()` 里**，测试只能看「字符串在不在」——
+    **拆掉那句 `if` 测试还是绿的**（这正是 BUG-102 说的假测试）。
+
+    抽出来之后可以直接喂数据测行为。
+
+    ## 判据
+
+    · `names` 空 -> 不写（面板没开 / 还在加载）
+    · `known` 非空、但 `names` 里**一个都不认识** -> 不写（读到的不是角色名）
+    · `known` 为空（角色库读不到）-> **放行**（没法判，不能因此卡住）
+    """
+    if not names:
+        return False, "一个角色都没读到 —— ⊞ 网格可能没打开，或者停在加载中"
+    if known:
+        hit = [x for x in names if x in known]
+        if not hit:
+            head = "、".join(str(x) for x in names[:6])
+            return False, (
+                f"读到 {len(names)} 个「名字」，但**一个都不是已知角色**"
+                f"（前几个：{head}）—— 这不是角色名单，"
+                f"多半是正文里的词条（攻击力/穿透率…）")
+    return True, ""
+
+
 def enumerate_agents(ui, max_scroll: int = 40) -> list[str]:
     """打开 ⊞ 网格，滚到底，收集所有角色名（去重保持顺序）。"""
     vs, inp = ui.vs, ui.inp
@@ -180,6 +218,37 @@ def main() -> int:
     for i, n in enumerate(names, 1):
         print(f"  {i:>2}. {n}")
 
+    # **落盘前先验一遍名单**（BUG-014，2026-11-29）。
+    #
+    # 点 ⊞ 之后**不验证面板真的开了** —— 而面板没开时，OCR 从正文里
+    # 读到的是一堆 2~8 字的中文（「攻击力」「穿透率」「暴击率」…），
+    # 那些会被当成角色名**写进 `guide_agents.json`**。
+    #
+    # 而这个文件是「哪些角色有攻略」的唯一来源 —— 写脏了，
+    # `--diff` / `zzz_agent_plan` 全部跟着错。
+    #
+    # 检查方式：名单里**至少有一个**是已知角色（`disc_meta` 的角色库
+    # 或 `AGENT_ELEMENT` 里的属性映射）。一个都不认识 = 读到的不是角色名。
+    _known: set[str] = set()
+    try:
+        _meta = json.loads((BASE / "tools" / "disc_meta.json").read_text(encoding="utf-8"))
+        _known |= set((_meta.get("角色") or {}).keys())
+    except Exception:
+        pass
+    try:
+        import importlib as _il
+        _gc = _il.import_module("core.game_cfg")
+        _known |= set(getattr(_gc, "AGENT_ELEMENT", {}) or {})
+    except Exception:
+        pass
+
+    _ok, _why = names_look_like_agents(names, _known)
+    if not _ok:
+        print()
+        print(f"  ✘ {_why}")
+        print(f"     **不写盘** —— `{OUT.name}` 保持原样，没有被动过。")
+        return 8
+
     OUT.parent.mkdir(parents=True, exist_ok=True)
     _aw.write_json(OUT, {"agents": names})
     print()
@@ -187,6 +256,18 @@ def main() -> int:
 
     if args.diff:
         rp = BASE / "state" / "agent_roster.json"
+        # **roster 不存在时要说出来**（BUG-015，2026-11-29）。
+        #
+        # 原来整个 `--diff` 块在 `if rp.exists():` 里面，**没有 else** ——
+        # 于是 `--diff` 在没扫过账号时**什么都不打印**，
+        # 看起来像「对比完了一个都不缺」。
+        if not rp.exists():
+            print()
+            print("  ⚠ 没有 `state/agent_roster.json` —— **对比不了**")
+            print("     这个文件是 `zzz_who --scan` 扫出来的账号角色名单。")
+            print("     先跑：python tools/zzz_who.py --scan")
+            print("     （这不是「一个都不缺」，是**没得比**。）")
+            return 8
         if rp.exists():
             try:
                 roster = json.loads(rp.read_text(encoding="utf-8"))

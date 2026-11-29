@@ -14427,3 +14427,82 @@ class TestGuideStatsDoesNotMisread(unittest.TestCase):
             "写盘前没有「读空就跳过」的闸 —— 会把上一次的好数据覆盖成空")
         self.assertIn("return 8", src,
                       "读空时没返回 8（读不到数据）")
+
+
+class TestGuideToolsDoNotWriteGarbage(unittest.TestCase):
+    """攻略工具**不许把读错的东西写进盘**（BUG-014 / 015 / 016）。
+
+    同一条家族：**「不知道」被当成「是 0」**。
+    """
+
+    def _src(self, name):
+        import pathlib
+        return (pathlib.Path(__file__).resolve().parent.parent
+                / name).read_text(encoding="utf-8")
+
+    def test_guide_agents_rejects_non_agent_names(self):
+        """BUG-014：点 ⊞ 后不验面板就落盘，正文词条会变成「角色名」。
+
+        ## 我第一版这条是假测试
+
+        第一版查的是「写盘点前面 40 行里有没有 `_known` 和 `return 8`」——
+        **把 `if _known and not _hit:` 拆掉，测试还是绿的**
+        （字符串还在）。变异验证直接暴露了它。
+
+        **这正是 BUG-102 说的那类假测试，我自己又写了一个。**
+
+        ## 现在
+
+        校验抽成了 `names_look_like_agents(names, known)`，这条**真调它**。
+        """
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from zzz_guide_agents import names_look_like_agents as f
+
+        known = {"佩洛伊斯", "丽娜", "凯撒"}
+        # 该拒绝的
+        for names, why in (
+            ([], "空名单（面板没开）"),
+            (["攻击力", "穿透率", "暴击率"], "正文词条"),
+            (["生命值", "防御力"], "正文词条"),
+        ):
+            ok, msg = f(names, known)
+            self.assertFalse(ok, f"{why} 被当成角色名单了：{names}")
+            self.assertTrue(msg, f"{why} 被拒了但没给原因")
+        # 该放行的
+        for names, why in (
+            (["佩洛伊斯", "丽娜"], "全是已知角色"),
+            (["佩洛伊斯", "新角色X"], "至少一个认识"),
+            (["随便什么"], "角色库读不到（known 为空，没法判，放行）"),
+        ):
+            ok, _ = f(names, known if names[-1] != "随便什么" else set())
+            self.assertTrue(ok, f"{why} 被误拒了：{names}")
+
+    def test_guide_agents_diff_reports_missing_roster(self):
+        """BUG-015：roster 不存在时 `--diff` 静默什么都不打印。"""
+        src = self._src("zzz_guide_agents.py")
+        i = src.find('rp = BASE / "state" / "agent_roster.json"')
+        self.assertGreater(i, 0, "找不到 roster 那一行")
+        block = "\n".join(src[i:].splitlines()[:16])
+        self.assertIn("if not rp.exists():", block,
+                      "`--diff` 没处理「roster 不存在」—— 会静默失效")
+
+    def test_guide_plan_empty_read_is_not_success(self):
+        """BUG-016：读不到字段也 return 0。"""
+        src = self._src("zzz_guide_plan.py")
+        i = src.find("d = read_plan(ui)")
+        self.assertGreater(i, 0, "找不到 read_plan")
+        block = "\n".join(src[i:].splitlines()[:12])
+        self.assertIn("if not d:", block,
+                      "空结果没被判失败 —— 下游会当成「什么都不用做」")
+
+    def test_guide_plan_import_failure_is_not_config_error(self):
+        """BUG-016：`import` 失败用 2（配置缺失）—— 会让人一直重试。"""
+        src = self._src("zzz_guide_plan.py")
+        i = src.find("导入 zzz_guide 失败")
+        self.assertGreater(i, 0, "找不到 import 失败分支")
+        block = "\n".join(src[i:].splitlines()[:6])
+        self.assertNotIn("return 2", block,
+                         "`import` 失败还在用 2（配置缺失）—— "
+                         "那是「配好环境重试有用」的语义，这里是代码坏了")

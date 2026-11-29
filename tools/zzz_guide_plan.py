@@ -205,7 +205,14 @@ def main() -> int:
         import zzz_guide
     except Exception as e:
         print(f"导入 zzz_guide 失败：{e}")
-        return 2
+        # **1 = 一般失败**，不是 2（BUG-016，2026-11-29）。
+        #
+        # `2` 的语义是「**配置缺失**」（没装 OneDragon / 没配 paths.json）——
+        # 那种情况**配好环境重试有用**。
+        # 而 `import zzz_guide` 失败是**文件不见了/语法坏了**：
+        # 重试一万次也没用，得去看代码。
+        # 报 2 会让自动化一直重试，还以为是环境问题。
+        return 1
     if not zzz_guide.open_guide(ui):
         print("进不去养成指南")
         # **4 = 到不了目标界面**，不是 3（选不中角色）（BUG-018，2026-11-29）。
@@ -223,6 +230,18 @@ def main() -> int:
 
     d = read_plan(ui)
     print(json.dumps(d, ensure_ascii=False, indent=2))
+    # **读不到字段不算成功**（BUG-016，2026-11-29）。
+    #
+    # 原来无条件 `return 0` —— 页面没切过去 / 方案概览是空的，
+    # 也都报成功。下游拿到一个 `{}` 会当成「这个角色什么都不用做」。
+    #
+    # 这和 BUG-077（读不到 = 养满了）、BUG-013（读空也写盘）是同一个病：
+    # **「不知道」被当成「是 0」。**
+    if not d:
+        print()
+        print("  ⚠ **方案概览什么都没读到** —— 这不是「不用做什么」，是读失败")
+        print("     页面可能没切到「方案概览 / 补充建议」，或者还在加载。")
+        return 8
     return 0
 
 
