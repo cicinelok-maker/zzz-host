@@ -12668,3 +12668,82 @@ class TestCropAndClickBounds(unittest.TestCase):
             inp.click(5000, 5000)
         self.assertEqual(sent, [], "越界坐标被真的点下去了")
         self.assertIn("越界", buf.getvalue(), "越界点击没有警告")
+
+class TestDiscAdviceDoesNotSabotage(unittest.TestCase):
+    """调律建议不能**自己把好盘搞坏**（D4 / D5）。
+
+    ## D4 调副套会点到主套位号
+
+    `disc_gaps.tune_plan()` 的「调副套」分支：
+
+    ```python
+    targets = empty + [n for n in range(1, 7)
+                       if n not in alt_slots and n not in empty]      # 没排除 main_slots
+    ```
+
+    主套 4 件齐、副套 1 件时，`targets` 就是**那 3 个主套位号** ——
+    建议变成「把副套放到主套位号上」，**直接毁掉 4 件套效果**。
+
+    **最坏的一类错误**：建议看起来合理、执行了就掉战力，而工具不报错。
+
+    ## D5 未知档位默认「花材料升」
+
+    `disc_initial.TIERS` 覆盖了 total=2/3/4 的全部 12 种组合，有效输入走不到默认。
+    但 `total` 可能是 **0**（没副词条 / OCR 没读出来）或 **>4**（读错）——
+    原来落到 `("probe", …)`，**而 probe 是最贵的动作（花材料升到 Lv3）**。
+
+    同一个坑上面已经踩过一次（BUG-014：「缺 key -> probe -> 2 条全歪也花钱升」）。
+    **同一个坑第二次。**
+
+    现在落到 `maybe`（「?看你」）—— 既不花材料也不建议丢。
+    """
+
+    def test_sub_set_advice_never_touches_main_slots(self):
+        import json
+        import pathlib
+        import sys
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from disc_gaps import tune_plan
+        meta = json.loads((pathlib.Path(__file__).resolve().parent.parent
+                           / "disc_meta.json").read_text(encoding="utf-8"))
+        cfg = (meta.get("角色") or {}).get("佩洛伊斯") or {}
+        main = cfg.get("四件套")
+        alts = cfg.get("两件套候选") or cfg.get("二件套候选") or []
+        if not main or not alts:
+            self.skipTest("佩洛伊斯 没有四件套/副套配置")
+        slots = [{"slot": i, "set": main} for i in (1, 2, 3, 4)]
+        slots.append({"slot": 5, "set": alts[0]})
+        slots.append({"slot": 6, "set": "不相干的套装"})
+        plan = tune_plan("佩洛伊斯", slots)
+        self.assertEqual(plan["action"], "调副套")
+        hit = [s for s in (plan.get("slots") or []) if s in (1, 2, 3, 4)]
+        self.assertEqual(hit, [],
+                         f"调副套把主套位号 {hit} 当目标了 —— "
+                         f"执行会毁掉 4 件套效果")
+
+    def test_unknown_tier_is_not_probe(self):
+        import pathlib
+        import sys
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.disc_initial import initial_verdict
+        for hits, total in ((0, 0), (1, 0), (5, 4), (3, 5), (9, 9)):
+            v = initial_verdict(True, hits, total)
+            self.assertNotEqual(
+                v["action"], "probe",
+                f"hits={hits} total={total} 落到 probe —— "
+                f"**读不清的盘不该建议花材料升**")
+            self.assertEqual(v["action"], "maybe",
+                             f"hits={hits} total={total} 应该是 maybe")
+
+    def test_known_tiers_unchanged(self):
+        import pathlib
+        import sys
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.disc_initial import initial_verdict
+        want = {(4, 4): "max", (3, 4): "max", (2, 4): "maybe", (1, 4): "drop",
+                (0, 4): "drop", (3, 3): "probe", (2, 3): "probe",
+                (1, 3): "drop", (0, 3): "drop", (2, 2): "drop",
+                (1, 2): "drop", (0, 2): "drop"}
+        for k, exp in want.items():
+            self.assertEqual(initial_verdict(True, k[0], k[1])["action"], exp,
+                             f"{k} 的判定变了（原来是 {exp}）")

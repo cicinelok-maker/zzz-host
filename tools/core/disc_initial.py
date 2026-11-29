@@ -113,7 +113,21 @@ def initial_verdict(main_ok: bool, hits: int, total: int,
         }
 
     key = (hits, total)
-    act, why = TIERS.get(key, ("probe", f"{hits}/{total}，按保守处理"))
+    # **读不清的时候不能默认「花材料升」**（D5）。
+    #
+    # `TIERS` 覆盖了 total=2/3/4 的全部 12 种组合 —— 有效输入走不到默认分支。
+    # 但 `total` 可能是 **0**（这块盘没有副词条 / OCR 没读出来）
+    # 或者 **>4**（读错了）。原来这些会落到 `("probe", …)` ——
+    # **而 probe 是所有动作里最贵的那个（花材料升到 Lv3）**。
+    #
+    # 实测过的同族 bug 就在上面那行注释里（BUG-014）：
+    # 「缺 key -> 落到 probe -> 2 条全歪也花钱升」。**同一个坑第二次。**
+    #
+    # 现在落到 `maybe`（「?看你」）—— **既不花材料，也不建议丢**，
+    # 把「我读不准」这个事实交给用户，而不是替他做最贵的决定。
+    act, why = TIERS.get(
+        key, ("maybe", f"{hits}/{total} 不在已知档位里"
+                       f"（副词条数可能是 0 或读错了）—— 不替你决定"))
 
     # 4条中2：主词条稀缺就赌
     if key == (2, 4) and main_is_rare:

@@ -65,8 +65,17 @@ def tune_plan(agent: str, slots: list[dict]) -> dict:
 
     if len(alt_slots) < 2:
         need = 2 - len(alt_slots)
+        # **必须排除主套位号**（D4）。
+        #
+        # 原来只排除了 `alt_slots` 和 `empty` —— 于是「主套 4 件齐了、
+        # 副套只有 1 件」的时候，`targets` 就是**那 3 个主套位号**，
+        # 建议变成「把副套放到主套位号上」—— **直接毁掉 4 件套效果**。
+        #
+        # 这是最坏的一类错误：**建议看起来合理、执行了就掉战力**，
+        # 而工具不会报错。
         targets = empty + [n for n in range(1, 7)
-                           if n not in alt_slots and n not in empty]
+                           if n not in alt_slots and n not in empty
+                           and n not in main_slots]
         return {
             "action": "调副套",
             "set": alt[0] if alt else "",
