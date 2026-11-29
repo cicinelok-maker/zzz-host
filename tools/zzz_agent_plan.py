@@ -184,7 +184,17 @@ def find_in_grid(ui: Ui, agent: str, max_pages: int = 24) -> dict | None:
         last = sig
 
         for h in hits:
-            if h["text"].strip() == agent:
+            # **容 OCR 残字，别要求完全相等**（BUG-026，2026-11-30）。
+            #
+            # 原来是 `h["text"].strip() == agent` —— 而 OCR 把「佩洛伊斯」
+            # 读成「佩洛伊靳」就**永远匹配不上**，于是**滚满 24 屏**、
+            # 返回 None，上层报「找不到这个角色」。
+            #
+            # 而同一个文件的 `go_to` 早就用 `_hit(_norm(...), want)` 做了容错 ——
+            # **同一个坑，这里没跟上。**
+            #
+            # 用 `core.agent_name.lenient_match`：归一化 + 编辑距离 <= 1。
+            if _lenient(h["text"].strip(), agent):
                 print(f"    第 {page + 1} 屏找到「{agent}」@({h['cx']},{h['cy']})")
                 return h
     return None
@@ -296,12 +306,44 @@ def _norm(t: str) -> str:
     return re.sub(r"[\s「」『』\"']", "", t or "")
 
 
-def _pick_rail(vs: Vision, category: str) -> bool:
-    """点左栏类别，让右边只显示该类别。"""
+def _lenient(a: str, b: str) -> bool:
+    """OCR 容错的名字比较（BUG-026）。
+
+    先试完全相等（快），再用 `core.agent_name.lenient_match`
+    （归一化 + 编辑距离 <= 1）。它自己也有 `same_agent` 做严格归一化。
+    """
+    if a == b:
+        return True
+    try:
+        from core.agent_name import lenient_match
+        return lenient_match(a, b)
+    except Exception:
+        return False
+
+
+def _pick_rail(vs: Vision, category: str, inp=None) -> bool:
+    """点左栏类别，让右边只显示该类别。
+
+    ## **要用调用方的 `Input`，别自己新建**（BUG-027，2026-11-30）
+
+    ```python
+    def _pick_rail(vs, category):
+        ...
+        inp = Input()          # <- 自己新建一个
+    ```
+
+    而 `core/input.py` 的约定是「**两边各拿一份窗口快照，窗口动过坐标基准就不一样**」
+    （那里的注释写得很清楚）。
+
+    于是：`Ui.start()` 拿了一份快照，`_pick_rail` 又拿一份 ——
+    **中间窗口被拖动/挪动过，这两份的坐标基准就不同**，
+    而点击用的是**后拿的那份**，`vs.frame()` 用的还是**前一份**的画面对应关系。
+    """
     xy = LEFT_RAIL.get(category)
     if not xy:
         return False
-    inp = Input()
+    if inp is None:
+        inp = Input()          # 兜底：脱离 Ui 单独调用时还能用
     inp.move(xy[0], xy[1])
     time.sleep(0.3)
     inp.click(xy[0], xy[1], wait=2.4)
@@ -357,7 +399,7 @@ def go_to(ui: Ui, keyword: str, max_pages: int = 12,
         print(f"  左栏切到「{kw}」")
         # **返回值不能丢**（BUG-111 的同类，2026-11-29）。
         # 切不过去右边还是上一个类别的内容 —— 接着扫就是**在错的类别里找**。
-        if not _pick_rail(vs, kw):
+        if not _pick_rail(vs, kw, ui.inp):
             print(f"  ⚠ **没切到「{kw}」** —— 下面扫到的可能不是这个类别的任务")
         inp.move(1000, 700)
         time.sleep(0.25)
@@ -452,7 +494,7 @@ def go_to(ui: Ui, keyword: str, max_pages: int = 12,
             # 原来无条件往下扫 —— 而没切过去时右侧还是**上一个类别**的内容，
             # 于是「在这个类别里找」变成了「在上一个类别里又找了一遍」。
             # 最后报「4 个类别都翻遍了也没找到」，**而目标可能就在其中**。
-            if not _pick_rail(vs, cat):
+            if not _pick_rail(vs, cat, ui.inp):
                 print(f"  ⚠ 没切到「{cat}」—— **跳过**（不是「这里没有」）")
                 continue
             inp.move(1000, 700)
@@ -565,7 +607,7 @@ def list_all(ui: Ui, max_pages: int = 10) -> int:
         # 它切不过去时右侧还显示**上一类别**的内容 —— 于是「专业挑战室」
         # 那一段要么空白，要么把「恶名狩猎」的条目挂到它名下。
         # 两种情况都让 `--list` 的输出**看起来像「这一类别没有目标」**。
-        if not _pick_rail(vs, cat):
+        if not _pick_rail(vs, cat, ui.inp):
             print(f"  ⚠ **没切到「{cat}」** —— 这一段跳过")
             print(f"     （这不是「{cat} 里没有目标」，是**没切过去**）")
             continue

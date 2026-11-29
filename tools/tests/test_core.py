@@ -14853,16 +14853,41 @@ class TestEmptyReadIsNotZeroDemand(unittest.TestCase):
                       "分节为空时没返回 8（读不到数据）")
 
     def test_agent_plan_checks_pick_rail(self):
-        """`_pick_rail` 有返回值，不许丢掉。"""
+        """**所有** `_pick_rail(...)` 调用都必须 `if not`（BUG-111 / 027）。
+
+        ## 这条原来是钉一处
+
+        它原来找精确的 `_pick_rail(vs, cat)`。而 BUG-027 修完之后，
+        调用变成了 `_pick_rail(vs, cat, ui.inp)` —— **`)` 换位置了，
+        精确匹配就找不到了**，于是报「找不到」。
+
+        ## 现在：不变量式
+
+        扫**所有** `_pick_rail(` 调用，每一个都必须是 `if not _pick_rail(...)`。
+        这样：
+        · 改参数（BUG-027 那种）不会误报
+        · **新增一处忘了检查返回值** -> 立刻红
+        """
         src = self._code_of("zzz_agent_plan.py")
-        # 找 list_all 里的 `_pick_rail(vs, cat)`
-        i = src.find("_pick_rail(vs, cat)")
-        self.assertGreater(i, 0, "找不到 _pick_rail(vs, cat)")
-        line_start = src.rfind("\n", 0, i) + 1
-        line = src[line_start:src.find("\n", i)]
-        self.assertTrue(line.strip().startswith("if not _pick_rail"),
-                        f"`_pick_rail` 的返回值被丢了：{line.strip()!r} —— "
-                        f"切不过去时那一段会空白，看着像「没有目标」")
+        calls = []
+        pos = 0
+        while True:
+            i = src.find("_pick_rail(", pos)
+            if i < 0:
+                break
+            # 跳过定义那一行
+            line_start = src.rfind("\n", 0, i) + 1
+            line_end = src.find("\n", i)
+            line = src[line_start:line_end if line_end > 0 else len(src)]
+            if "def " not in line:
+                calls.append(line.strip())
+            pos = i + 1
+        self.assertTrue(calls, "一个 `_pick_rail(` 调用都没找到 —— 扫描逻辑坏了")
+        bad = [c for c in calls if not c.startswith("if not _pick_rail")]
+        self.assertEqual(
+            bad, [],
+            "这些地方 `_pick_rail` 的返回值被丢了 —— 切不过去时那一段会空白，"
+            "看着像「没有目标」：\n  " + "\n  ".join(bad))
 
     def test_agent_plan_reports_empty_category(self):
         """空类别要说「没读到」，不能静默留白。"""
