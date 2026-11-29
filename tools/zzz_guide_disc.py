@@ -66,7 +66,11 @@ from zzz_guide import (  # noqa: E402
 OVERVIEW_TAB_REGION = (250, 120, 700, 420)
 
 #: 「驱动盘推荐」那一块在右侧。给整片右半屏 —— 同样不猜具体行高。
-OVERVIEW_BODY_REGION = (620, 120, 1860, 1060)
+#:
+#: **左边界 620 会切掉字**（2026-11-30 实测）：橘福福的「山大王」被读成
+#: 「大王」，(642, 417) 那个 x 贴着边界。留 60px 余量 -> 560。
+#: 这和 live.py 的 MIN_W / 区域边界是同一类问题：**边界挨着文字就会切字**。
+OVERVIEW_BODY_REGION = (470, 120, 1880, 1060)
 
 
 def _click_label(vs, inp, label: str, region, wait: float = 2.0) -> bool:
@@ -175,6 +179,127 @@ def dump_body(vs) -> list:
     return rows
 
 
+#: 同一行判定的 y 容差。**和 `zzz_guide_stats` 那次的 30px 是同一个教训** ——
+#: 容差比行距大就会取到上一行。这里行距 ~57px，取 12。
+ROW_DY = 12
+
+#: 「主属性」标签右边多远开始是值。标签本身 3 个字约 60px 宽，留余量。
+LABEL_DX = 60
+
+#: **左栏的右边界**（2026-11-30 真机实测）。
+#:
+#: 这个界面是**左右两栏**：
+#:
+#: ```
+#: 左栏（x 470~1250）   驱动盘推荐 / 4件套 / 2件套 / 主属性×3 / 词条推荐
+#: 右栏（x 1300~1880）  属性推荐 / 音擎推荐 / 技能推荐
+#: ```
+#:
+#: **两栏的 y 是交错的** —— 橘福福那屏：
+#:
+#: ```
+#: (1349, 667)  音擎推荐         <- 右栏，y 比词条推荐**还小**
+#: ( 951, 712)  攻击力百分比暴击率暴击伤害   <- 左栏，词条推荐的值
+#: ( 602, 736)  词条推荐
+#: (1430, 747)  燃狱齿轮          <- 右栏，音擎名
+#: ```
+#:
+#: 所以**只按 y 找会串到音擎那一栏**（第一版就串了，读出来是
+#: 「燃狱齿轮」「人为刀俎」—— 那是武器不是词条）。必须同时卡 x。
+LEFT_COL_X = 1250
+
+
+def _near(rows, y: int, tol: int = ROW_DY) -> list:
+    """和 y 同一行的所有行（按 x 排序）。"""
+    return sorted((r for r in rows if abs(r[1] - y) <= tol), key=lambda r: r[0])
+
+
+def _right_of(row_list, x: int, dx: int = LABEL_DX) -> list:
+    """同一行里、在 x 右边足够远、**而且还在左栏里**的那些，返回文字。"""
+    return [t for (rx, _ry, t) in row_list
+            if x + dx <= rx <= LEFT_COL_X]
+
+
+def parse_recommend(rows: list) -> dict:
+    """把「驱动盘推荐」的原始 OCR 拆成 4件套 / 2件套 / 主属性 / 词条推荐。
+
+    ## 排版（2026-11-30 真机实测，三个角色一致）
+
+    ```
+    (543, 348)  驱动盘推荐          <- 左边这一列的标签，**y 会变**
+    (625, 417)  山大王    (1022, 417)  激素朋克     <- y = 标签 + ~69
+    (621, 451)  4件套     (1005, 451)  2件套        <- y = 标签 + ~103
+    (595, 522)  主属性    (796, 522)  攻击力/暴击率  <- 之后每行 +56
+    (594, 579)  主属性    (742, 578)  攻击力
+    (594, 636)  主属性    (740, 635)  攻击力
+    (602, 736)  词条推荐  (951, 712)  攻击力百分比暴击率暴击伤害
+    ```
+
+    **锚点用「驱动盘推荐」这个标签的 y**，不用绝对坐标 —— 不同角色这一节
+    的 y 不一样（橘福福 348、佩洛伊斯/安比 311）。
+
+    ## 为什么不用「4件套」当锚点
+
+    因为要先知道「驱动盘推荐」在哪，才能确定下面这些行**属于这一节**
+    而不是「音擎推荐」或「技能推荐」。实测「音擎推荐」在 y≈667，
+    **和主属性最后一行只差 30px** —— 不卡边界会读串。
+    """
+    out = {"4件套": "", "2件套": "", "主属性": [], "词条推荐": [], "_锚点y": None}
+
+    # ① 找「驱动盘推荐」标签
+    anchor = next((r for r in rows if r[2].startswith("驱动盘推荐")), None)
+    if anchor is None:
+        return out
+    ax, ay, _ = anchor
+    out["_锚点y"] = ay
+
+    # ② 「4件套」/「2件套」两个标签 —— 它们比套装名低一行
+    lab4 = next((r for r in rows
+                 if abs(r[1] - (ay + 103)) <= ROW_DY and r[2].strip() == "4件套"), None)
+    if lab4 is None:
+        # 容差放宽到「在锚点下面 80~130px 之间任意一行」
+        lab4 = next((r for r in rows
+                     if 80 <= r[1] - ay <= 130 and r[2].strip() == "4件套"), None)
+    if lab4 is not None:
+        set_y = lab4[1] - 34                      # 套装名那一行
+        line = _near(rows, set_y)
+        # 4 件套在左、2 件套偏右，但**两个都在左栏里**
+        left = [t for (x, _y, t) in line if x < 900]
+        right = [t for (x, _y, t) in line if 900 <= x <= LEFT_COL_X]
+        if left:
+            out["4件套"] = left[-1]
+        if right:
+            out["2件套"] = right[0]
+
+    # ③ 主属性 —— 每一行一个「主属性」标签，值在它右边
+    mains = sorted((r for r in rows
+                    if r[2].strip() == "主属性" and 100 <= r[1] - ay <= 400),
+                   key=lambda r: r[1])
+    for lab in mains:
+        line = _near(rows, lab[1])
+        vals = _right_of(line, lab[0])
+        if vals:
+            out["主属性"].append(vals[0])
+
+    # ④ 词条推荐 —— 标签以「推荐」结尾、在最下面几行、x 偏左
+    last_main_y = mains[-1][1] if mains else ay
+    cands = [r for r in rows
+             if r[2].rstrip().endswith("推荐") and r[1] > last_main_y + 20
+             and r[0] < 700 and not r[2].startswith("驱动盘推荐")]
+    if cands:
+        lab = min(cands, key=lambda r: r[1])
+        # **OCR 的 y 会漂**（橘福福：标签 y=736、值 y=712，差 24px）——
+        # 所以窗口要宽，但**必须同时卡 x**，否则会抓到右栏的音擎。
+        line = _near(rows, lab[1], tol=30)
+        vals = _right_of(line, lab[0])
+        # **值可能是三个词粘在一起**（"攻击力百分比暴击率暴击伤害"）——
+        # 不硬拆，原样留着；下游要拆再按「已知词条表」切。
+        if vals:
+            out["词条推荐"] = vals[0] if len(vals) == 1 else vals
+
+    return out
+
+
 def main() -> int:
     from core.cli import Parser as _Parser
 
@@ -184,6 +309,14 @@ def main() -> int:
                     help="角色名（不给就读当前选中的）")
     ap.add_argument("--json", action="store_true", help="输出原始 OCR 行 JSON")
     ap.add_argument("--out", default="", help="写到文件")
+    ap.add_argument("--raw", action="store_true",
+                    help="不解析，只输出原始 OCR 行")
+    ap.add_argument("--all", action="store_true",
+                    help="扫角色库里的全部角色（复用同一个 Ui，比一个个跑快）")
+    ap.add_argument("--limit", type=int, default=0,
+                    help="--all 时最多扫几个（0 = 全部）")
+    ap.add_argument("--skip", type=int, default=0,
+                    help="--all 时跳过前 N 个（从头扫太慢时用）")
     args = ap.parse_args()
 
     vs, inp = Vision(), Input()
@@ -194,6 +327,88 @@ def main() -> int:
     if not open_guide(ui):
         print(f"  ✘ 到不了养成指南（当前 {anchors.describe(vs)}）")
         return 4
+
+    # ===== 批量模式：扫角色库里的全部角色 =====
+    if args.all:
+        from zzz_guide import select_agent as _sel
+
+        meta = json.loads((HERE / "disc_meta.json").read_text(encoding="utf-8"))
+        names = sorted((meta.get("角色") or {}))
+        if args.skip:
+            names = names[args.skip:]
+        if args.limit and args.limit > 0:
+            names = names[:args.limit]
+        print(f"批量扫 {len(names)} 个角色…")
+        results = {}
+        failed = []
+        for k, nm in enumerate(names, 1):
+            print()
+            print(f"── [{k}/{len(names)}] {nm} ──")
+            try:
+                # **每个角色之前强制回到已知状态**（2026-11-30，实测必需）。
+                #
+                # 第一版批量扫：第 11 个角色「卡芙卡」滚了 41 屏没找到，
+                # 之后 **53 个连续失败**，全报「⊞ 没打开「选择代理人」」。
+                #
+                # 原因不是「这些角色没攻略」，是**界面被留在了别的地方** ——
+                # 那时已经不在养成指南页，点 ⊞ 当然打不开网格。
+                #
+                # 第二版只判「网格开没开」不够：网格是**关着**的，
+                # 而**点 ⊞ 也打不开**。必须先退出去再重新进。
+                #
+                # 代价：每角色多 ~11 秒（3 次 ESC + 重新导航）。
+                # **比「53 个假失败」便宜得多。**
+                for _ in range(3):
+                    inp.key("esc", wait=0.9)
+                vs.frame(force=True)
+                if not open_guide(ui):
+                    print("  ✘ 回不到养成指南，跳过")
+                    failed.append((nm, "回不到养成指南"))
+                    continue
+
+                if not _sel(ui, nm):
+                    print("  ✘ 选不中，跳过")
+                    failed.append((nm, "选不中"))
+                    continue
+                if not switch_to_overview(ui):
+                    print("  ✘ 切不到方案概览，跳过")
+                    failed.append((nm, "切不到方案概览"))
+                    continue
+                if not goto_disc_section(ui):
+                    print("  ✘ 找不到驱动盘推荐，跳过")
+                    failed.append((nm, "找不到锚点"))
+                    continue
+                rows = dump_body(vs)
+                if not rows:
+                    print("  ✘ 一块都没读到，跳过")
+                    failed.append((nm, "读不到"))
+                    continue
+                got = parse_recommend(rows)
+                got.pop("_锚点y", None)
+                results[nm] = got
+                print(f"  4={got.get('4件套') or '?'}  "
+                      f"2={got.get('2件套') or '?'}  "
+                      f"主属性={got.get('主属性')}")
+            except Exception as e:
+                print(f"  ✘ {type(e).__name__}: {e}")
+                failed.append((nm, f"{type(e).__name__}"))
+
+        out = {"角色推荐": results,
+               "失败": [{"角色": n, "原因": w} for n, w in failed],
+               "_说明": "这全是**游戏内养成指南「方案概览 → 驱动盘推荐」**的原文，"
+                        "不是推导的。"}
+        dest = Path(args.out or (HERE.parent / "state" / "disc_recommend.json"))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        # **走原子写**（E6）—— `write_text(json.dumps(...))` 写到一半被杀就是半截
+        # JSON，而读侧很多地方 `except: return {}`，一个半截文件就能让整份数据消失。
+        from core import atomic as _aw
+        _aw.write_json(dest, out)
+        print()
+        print(f"读到 {len(results)} 个，失败 {len(failed)} 个")
+        print(f"已写入 {dest}")
+        if args.json:
+            print(json.dumps(out, ensure_ascii=False, indent=2)[:2000])
+        return 0 if results else 8
 
     if args.agent:
         print(f"选角色「{args.agent}」…")
@@ -224,18 +439,25 @@ def main() -> int:
         print("     重跑一次；连续失败就把当前截图发出来。")
         return 8
 
+    parsed = {} if args.raw else parse_recommend(rows)
     d = {
         "角色": args.agent or current_agent(ui) or "",
         "节": "驱动盘推荐",
+        "4件套": parsed.get("4件套", ""),
+        "2件套": parsed.get("2件套", ""),
+        "主属性": parsed.get("主属性", []),
+        "词条推荐": parsed.get("词条推荐", []),
+        "_说明": ("4件套 / 2件套 / 主属性 / 词条推荐 是从 OCR 拆出来的；"
+                  "加 --raw 只看原始行。"),
         "原始行": [{"x": x, "y": y, "text": t} for x, y, t in rows],
-        "_说明": ("这是**原始 OCR**，没有解析。先看一次真实排版，"
-                  "再决定怎么把「4 件套 / 2 件套 / 主词条」拆出来。"),
     }
 
     if args.json or args.out:
         s = json.dumps(d, ensure_ascii=False, indent=2)
         if args.out:
-            Path(args.out).write_text(s, encoding="utf-8")
+            # 同上：`s` 是 JSON 字符串，直接用 write_text 也是裸写
+            from core import atomic as _aw2
+            _aw2.write_text(Path(args.out), s)
             print(f"已写入 {args.out}")
         if args.json:
             print(s)
@@ -243,11 +465,20 @@ def main() -> int:
 
     print()
     print(f"角色：{d['角色'] or '?'}    读到 {len(rows)} 行原始 OCR")
-    print("-" * 76)
-    for x, y, t in rows:
-        print(f"  ({x:>4},{y:>4})  {t}")
-    print("-" * 76)
-    print("**原始 OCR，未解析。** 把这段贴回来就能写解析器。")
+    if not args.raw:
+        print()
+        print(f"  4 件套：{d['4件套'] or '（没读到）'}")
+        print(f"  2 件套：{d['2件套'] or '（没读到）'}")
+        for k, v in zip(("4 号位", "5 号位", "6 号位"),
+                        d["主属性"] + ["", "", ""]):
+            print(f"  {k}主属性：{v or '（没读到）'}")
+        wl = d["词条推荐"]
+        print(f"  词条推荐：{wl if wl else '（没读到）'}")
+    if args.raw:
+        print("-" * 76)
+        for x, y, t in rows:
+            print(f"  ({x:>4},{y:>4})  {t}")
+        print("-" * 76)
     return 0
 
 

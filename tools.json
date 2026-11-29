@@ -1080,6 +1080,18 @@
     },
     {
      "flag": "--out"
+    },
+    {
+     "flag": "--raw"
+    },
+    {
+     "flag": "--all"
+    },
+    {
+     "flag": "--limit"
+    },
+    {
+     "flag": "--skip"
     }
    ],
    "json_output": true,

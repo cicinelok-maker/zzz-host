@@ -445,19 +445,36 @@ def select_agent(ui: Ui, name: str, max_scroll: int = 40) -> bool:
             vs.frame(force=True)
 
     # ---- 打开 ⊞ 网格 ----
-    print(f"  点 ⊞ @{P_SEL_GRID} 打开选择代理人")
-    inp.move(P_SEL_GRID[0], P_SEL_GRID[1])
-    time.sleep(0.25)
-    inp.click(P_SEL_GRID[0], P_SEL_GRID[1], wait=2.5)
-    try:
-        vs.wait_still(quiet=0.4, timeout=3.0)
-    except Exception:
-        time.sleep(0.5)
+    #
+    # **网格已经开着就直接用，别再点 ⊞**（2026-11-30，批量扫角色时踩的）。
+    #
+    # `⊞` 是**开关**不是「打开」：网格开着时点它 = **关掉**。
+    #
+    # 批量扫 64 个角色时实测：第 11 个「卡芙卡」滚了 41 屏没找到，
+    # **网格留在底部开着**；第 12 个开始，每个都点 ⊞ -> 全把它关掉 ->
+    # **连续 53 个角色报「⊞ 没打开「选择代理人」」**，
+    # 而那时网格本来是开着的。
+    #
+    # 这不是「这个角色没攻略」，是**上一步的残留状态**。
+    #
+    # 判据：顶部有「选择代理人」这几个字 = 网格开着。
     vs.frame(force=True)
+    if vs.find("选择代理人", (0, 0, 1920, 400)):
+        print("  「选择代理人」已经开着，直接用（不点 ⊞）")
+    else:
+        print(f"  点 ⊞ @{P_SEL_GRID} 打开选择代理人")
+        inp.move(P_SEL_GRID[0], P_SEL_GRID[1])
+        time.sleep(0.25)
+        inp.click(P_SEL_GRID[0], P_SEL_GRID[1], wait=2.5)
+        try:
+            vs.wait_still(quiet=0.4, timeout=3.0)
+        except Exception:
+            time.sleep(0.5)
+        vs.frame(force=True)
 
-    if not vs.find("选择代理人", (0, 0, 1920, 400)):
-        print("    ✘ ⊞ 没打开「选择代理人」")
-        return False
+        if not vs.find("选择代理人", (0, 0, 1920, 400)):
+            print("    ✘ ⊞ 没打开「选择代理人」")
+            return False
 
     # ---- 滚到顶 ----
     inp.move(900, 600)
