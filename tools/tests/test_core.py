@@ -12832,3 +12832,59 @@ class TestGameDayAndKillTree(unittest.TestCase):
         self.assertTrue(uses,
                         "run_with_timeout 超时了但没杀进程树 —— "
                         "孙进程会继续驱动游戏")
+
+class TestJournalRetention(unittest.TestCase):
+    """`journal` 的日期目录要**有上限**（B10）。
+
+    ## 病
+
+    `od_test/journal/<YYYYMMDD>/` 按天建目录，**永不清理**。
+    实测 8 天就 61 个文件 / 251 KB，而且**只会一直涨**
+    （每次跑工具都写 jsonl，还带截图）。
+
+    ## 现在
+
+    `JOURNAL_KEEP_DAYS = 7`：`Journal()` 一建就顺手清掉更老的。
+    **只删名字是 8 位数字的目录** —— 手动放在那儿的分析笔记一个都不碰。
+    """
+
+    def test_prunes_to_keep_days(self):
+        import shutil
+        import sys
+        import tempfile
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.journal import prune_old_days, JOURNAL_KEEP_DAYS
+        self.assertEqual(JOURNAL_KEEP_DAYS, 7)
+        root = pathlib.Path(tempfile.mkdtemp(prefix="jt_"))
+        try:
+            days = [f"202611{d:02d}" for d in range(1, 11)]      # 10 天
+            for d in days:
+                (root / d).mkdir()
+            (root / "笔记").mkdir()                               # 不该被删
+            gone = prune_old_days(keep=7, log_dir=root)
+            left = sorted(p.name for p in root.iterdir())
+            self.assertEqual(len(gone), 3, f"应该删 3 个，实际 {gone}")
+            self.assertEqual([d for d in left if d.isdigit()],
+                             days[-7:], "留下的应该是最新 7 天")
+            self.assertIn("笔记", left,
+                          "非日期目录被删了 —— 只能动 8 位数字的目录")
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_init_calls_prune(self):
+        """`Journal()` 必须真的调用清理，不能只是定义了个没人用的函数。"""
+        import ast
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "core" / "journal.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        cls = next((n for n in tree.body
+                    if isinstance(n, ast.ClassDef) and n.name == "Journal"), None)
+        self.assertIsNotNone(cls, "找不到 Journal 类")
+        init = next((n for n in cls.body
+                     if isinstance(n, ast.FunctionDef) and n.name == "__init__"), None)
+        self.assertIsNotNone(init, "找不到 __init__")
+        calls = [n for n in ast.walk(init) if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Name) and n.func.id == "prune_old_days"]
+        self.assertTrue(calls, "__init__ 里没调 prune_old_days —— 等于没修")

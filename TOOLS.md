@@ -108,7 +108,7 @@
 | `game_cfg.py` | 228 | 电量/刷本成本/卡片（唯一权威） |
 | `input.py` | 460 | 键鼠输入（键盘必须 SCANCODE） |
 | `inventory.py` | 142 | 材料库存记账。 |
-| `journal.py` | 122 | 任务日志（jsonl） |
+| `journal.py` | 163 | 任务日志（jsonl） |
 | `jsonout.py` | 90 | 统一的 --json 输出格式。 |
 | `locate.py` | 102 | 元素定位 |
 | `machine.py` | 824 | 状态机导航（57 条转移） |

@@ -14,6 +14,41 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent.parent.parent
 LOG_DIR = BASE / "od_test" / "journal"
 
+#: 日志目录保留几天（B10）。
+#:
+#: `od_test/journal/<YYYYMMDD>/` **按天建目录**，但原来**永不清理** ——
+#: 实测 8 天就 61 个文件 / 251 KB，而且**只会一直涨**
+#: （每次跑工具都写 jsonl，还带截图）。
+#:
+#: 7 天够复盘用：出问题基本都在当天或第二天发现。
+JOURNAL_KEEP_DAYS = 7
+
+
+def prune_old_days(keep: int = JOURNAL_KEEP_DAYS, log_dir: Path | None = None) -> list[str]:
+    """删掉 `keep` 天以前的日志目录。返回删掉的目录名。**失败不抛。**
+
+    **只删名字是 8 位数字的目录** —— `od_test/journal/` 下别的东西
+    （比如手动放的分析笔记）一个都不碰。
+    """
+    import shutil as _sh
+    root = log_dir or LOG_DIR
+    if not root.is_dir():
+        return []
+    days = sorted(d for d in root.iterdir()
+                  if d.is_dir() and re.fullmatch(r"\d{8}", d.name))
+    doomed = days[:-keep] if keep > 0 else []
+    gone = []
+    for d in doomed:
+        try:
+            _sh.rmtree(d)
+            gone.append(d.name)
+        except Exception:
+            pass
+    if gone:
+        print(f"  （journal 清理：删了 {len(gone)} 个旧目录 "
+              f"{gone[0]}..{gone[-1]}，保留最近 {keep} 天）")
+    return gone
+
 
 class Journal:
     def __init__(self, task: str = "general", keep_shots: bool = True):
@@ -22,6 +57,12 @@ class Journal:
         day = datetime.now().strftime("%Y%m%d")
         self.dir = LOG_DIR / day
         self.dir.mkdir(parents=True, exist_ok=True)
+        # **顺手清掉太老的目录**（B10）。放在建目录之后 ——
+        # 万一清理出问题，今天的目录一定已经在了。
+        try:
+            prune_old_days()
+        except Exception:
+            pass
         safe = re.sub(r"[^\w\-]+", "_", task)[:40]
         self.path = self.dir / f"{safe}.jsonl"
         self.t0 = time.time()
