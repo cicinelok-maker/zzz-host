@@ -1360,3 +1360,101 @@ RT-REPORT 柱 2 说：
 **RT-REPORT 的 7 条「实测新暴出来」（N-1..N-7）还没逐条核。**
 其中 N-1（游戏没开时的退出码）已随 ① 修掉。
 
+---
+
+# 144 条清单：P0 两条核实
+
+## BUG-116 五个脚本恒 exit 0 —— **已修，而且带实测验证**
+
+审计说 `audit_patterns.py` / `smoke_test.py` / `audit_self.py` / `audit_lessons.py` /
+还有一个「四处缺 `sys.exit`」，导致 `audit_ship` 的「七项全绿」里 4 项**结构上不可能变红**。
+
+**实测当前状态**（8 个审计脚本）：
+
+| 脚本 | 有 `sys.exit` | 真跑 exit |
+|---|---|---|
+| `audit_patterns.py` | ✔ | 0 |
+| `smoke_test.py` | ✔ | 0 |
+| `audit_self.py` | ✔ | 0 |
+| `audit_lessons.py` | ✔ | 0 |
+| `selftest_audit.py` | ✔ | 0 |
+| `audit_stale_frame.py` | ✔ | 0 |
+| `audit_coords.py` | ✔ | 0 |
+| `audit_release.py` | ✔ | 0 |
+
+**全 0 是因为真的没问题。** 关键是「有问题会不会红」——
+
+**实测（造真违规）**：
+
+```
+往 tools/zzzprobe_check.py 写 KEEP_MIN = 2.5   （业务文件写死中心常量）
+  -> audit_self exit=1，输出「⚠ zzzprobe_check.py: KEEP_MIN 写死了」
+  -> 「✘ 1 处违反项目规矩」
+删掉探针
+  -> audit_self exit=0
+
+audit_lessons --strict
+  -> exit=1，「✘ --strict：308 处待看」
+```
+
+三条的代码里都留着**说明为什么这样设计**：
+
+· `audit_self.py:192`「**有问题就非 0**（BUG-043）：原来脚本结尾什么都不返回，恒 exit 0，
+  而 `audit_ship` 只认退出码 —— 这一项结构上不可能变红。」
+· `audit_lessons.py:303`「**这是一份清单，不是门槛**（BUG-043）。里面有 169 处
+  「值得看一眼」的地方，大部分是设计取舍而不是错误。让它无脑 exit 1，
+  整套自检就永远红 —— 那是从「**假绿**」变成「**假红**」，同样没用。要严格判定加 `--strict`。」
+· `audit_coords.py:96`「**有问题就返回非 0**（BUG-117，和 BUG-043 同一族）。原来这个脚本
+  从头到尾没有一处 `sys.exit` —— 打印了 5 处冲突，退出码还是 0。」
+
+**所以 BUG-116 已修。**
+
+### 审计的 `audit_ship` 那条建议，**故意不采纳**
+
+审计的修法还说：`audit_ship` 的 ① 改成「**有输出问题行 或 exit≠0 都算失败**」。
+
+**这会制造假红。** `audit_lessons` **正常**就跑出 308 行「待看」（它是一份清单不是门槛）。
+按「有问题行就算失败」判，它永远失败。
+
+**正确的分工**：脚本自己决定「什么算失败」（它们现在都有这个判断了），
+`audit_ship` **只认退出码** —— 这正是现在的样子。
+
+## BUG-138 `cleanup_tools --apply` 会搬走 14 个活 core 模块 —— **已修**
+
+审计说「`CANON` 只登记 17 个 core（实际 32）」，「保留 49 / 移走 43」，
+其中 **14 个正被 `from core.X import` 引用**。
+
+**实测预演**（`python -X utf8 tools/cleanup_tools.py`，默认就是预演，`--apply` 才真动）：
+
+```
+总计 122 个文件
+  保留 104 个
+  移走 18 个
+  硬保护 34 个（不在 CANON 里但绝不能动）
+    · core/__init__.py             core/ 里的模块是地基，不动
+    · core/agent_cfg.py            core/ 里的模块是地基，不动
+    · core/agent_name.py           core/ 里的模块是地基，不动
+    （整目录 34 个）
+
+=== 依赖检查（保留的文件是否 import 了要移走的）===
+  ✔ 没有依赖，可以安全移走
+```
+
+**三道防线现在都在**：
+1. **`core/` 整目录硬保护** —— 不管 `CANON` 登记没登记，一个都不动
+2. **依赖检查** —— 「保留的文件有没有 import 要移走的」，不过就不搬
+3. **默认预演** —— `--apply` 才真移动，而且 `if args.apply and len(move) > _LIMIT` 还有上限
+
+**移走数从 43 降到 18**，正是因为 `core/` 被整目录保护了。
+
+**所以 BUG-138 已修。**
+
+---
+
+## P0 小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-116** 五脚本恒 exit 0 | **已修**（有真违规会红，实测过）<br>审计建议的 `audit_ship`「扫输出问题行」**故意不采纳** —— 会假红 |
+| **BUG-138** `cleanup_tools` 搬活模块 | **已修**（`core/` 整目录硬保护 + 依赖检查 + 默认预演） |
+
