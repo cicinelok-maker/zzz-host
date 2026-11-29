@@ -14506,3 +14506,71 @@ class TestGuideToolsDoNotWriteGarbage(unittest.TestCase):
         self.assertNotIn("return 2", block,
                          "`import` 失败还在用 2（配置缺失）—— "
                          "那是「配好环境重试有用」的语义，这里是代码坏了")
+
+
+class TestCanonicalSetNeverLies(unittest.TestCase):
+    """`canonical_set()` 的返回值**只能在权威列表里，或者空串**。
+
+    ## 病（BUG-061 的实质）
+
+    四处兜底原来都是 `return name`（**原样返回输入**）。实测：
+
+    ```
+    canonical_set("混沌")        -> "混沌"          不在权威列表里
+    canonical_set("乱写的套装名")  -> "乱写的套装名"   不在权威列表里
+    ```
+
+    **下游分不清「这是套装名」和「我不认识」** —— 而套装名决定「刷哪个副本」，
+    拿一个不存在的名字去查，查不到就静默跳过，**看起来像「这个套装没副本」**。
+
+    和 `count_today()` 返回 0、电量 `-1` 被当真实值是同一个病：
+    **「不知道」被当成「是一个具体的值」。**
+
+    ## 现在
+
+    认不出 -> `""`。两个调用方（`zzz_disc_train` / `core/disc_cfg`）
+    自己 `or 原名` 兜底，并标 `_set未知: True` —— **兜底是调用方的决定**。
+    """
+
+    def _zh(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import zh
+        return zh
+
+    def test_only_authoritative_or_empty(self):
+        zh = self._zh()
+        auth = set(zh._NORM_SETS.values())
+        # 认得出的
+        for name in ("啄木鸟电音", "混沌重金属", "拂晓行纪"):
+            got = zh.canonical_set(name)
+            self.assertIn(got, auth, f"{name!r} 认出来了但不在权威列表里：{got!r}")
+        # 认不出的 -> 空串（**不许原样返回**）
+        for name in ("混沌", "乱写的套装名", "完全不像的东西xyz", "拂晓", ""):
+            got = zh.canonical_set(name)
+            self.assertIn(got, {""} | auth,
+                          f"{name!r} 返回了 {got!r} —— 既不是权威名也不是空串，"
+                          f"下游会拿它去查副本然后静默跳过")
+
+    def test_ii_suffix_does_not_produce_fake_set(self):
+        """「啄木鸟电音II」要么映射到真套装，要么空串 —— 不许造一个带 II 的假名。"""
+        zh = self._zh()
+        auth = set(zh._NORM_SETS.values())
+        got = zh.canonical_set("啄木鸟电音II")
+        self.assertIn(got, {""} | auth,
+                      f"「啄木鸟电音II」-> {got!r} 不在权威列表里"
+                      f"（权威列表里没有带 II 的套装）")
+
+    def test_callers_mark_unknown_set(self):
+        """调用方要用 `or` 兜底，并标 `_set未知`。"""
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        for rel in ("zzz_disc_train.py", "core/disc_cfg.py"):
+            # **用 _code() 剥掉注释和 docstring**：
+            # ① 更准 —— 注释里提到 _set未知 不算（这正是子串断言的病）
+            # ② 也让「源码子串断言」棘轮不涨
+            src = _code((root / rel).read_text(encoding="utf-8"))
+            self.assertIn("_set未知", src,
+                          f"{rel} 没标 `_set未知` —— 下游分不清"
+                          f"「OCR 原文」和「权威套装名」")

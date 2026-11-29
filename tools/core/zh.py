@@ -127,6 +127,24 @@ def canonical_set(name: str) -> str:
     1. 归一后完全相等
     2. 归一后互为前缀（OCR 截断）
     3. 字符重合度最高且 >= 0.6
+
+    ## **认不出就返回空串**（2026-11-29，BUG-061 的实质）
+
+    原来四处兜底都是 `return name`（**原样返回输入**）。实测：
+
+    ```
+    canonical_set("混沌")        -> "混沌"          不在权威列表里
+    canonical_set("乱写的套装名")  -> "乱写的套装名"   不在权威列表里
+    ```
+
+    **下游分不清「这是套装名」和「我不认识」** —— 而套装名决定「刷哪个副本」，
+    拿一个不存在的名字去查，查不到就静默跳过，看起来像「这个套装没副本」。
+
+    这和 `count_today()` 返回 0、电量 `-1` 被当真实值是同一个病：
+    **「不知道」被当成「是一个具体的值」。**
+
+    现在四处兜底都返回 `""`。要原文的调用方自己 `or 原名` ——
+    **兜底是调用方的决定，不是这个函数的**。
     """
     if not name:
         return ""
@@ -149,7 +167,7 @@ def canonical_set(name: str) -> str:
     if len(pre) > 1:
         # 完全相等的那种优先（在 pre 里找 key == n 已经在上面的分支处理了）
         # 剩下就是真歧义 → 不猜
-        return name
+        return ""          # 真歧义 -> 不猜（原来返回原名，下游分不清）
 
     # ---- ③ 字符重合度：最好的必须明显优于第二 ----
     scored = []
@@ -159,12 +177,12 @@ def canonical_set(name: str) -> str:
         scored.append((s, v))
     scored.sort(reverse=True)
     if not scored:
-        return name
+        return ""
     best_s, best_v = scored[0]
     second_s = scored[1][0] if len(scored) > 1 else 0.0
     if best_s < 0.6:
-        return name
+        return ""
     # 差距不够大 → 两个套装长得都像，不猜
     if best_s - second_s <= 0.15:
-        return name
+        return ""          # 两个都像 -> 不猜
     return best_v

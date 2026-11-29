@@ -130,7 +130,12 @@ def read_disc(vs: Vision) -> dict:
         if _cands:
             main = _cands[0]
     from core.zh import canonical_set
-    return {"set": canonical_set(setname), "slot": slot, "level": level,
+    # **`canonical_set` 认不出会返回空串**（2026-11-29）—— 这里自己兜底，
+    # 并且**标出来**「这个套装名是 OCR 原文，没在权威列表里」。
+    # 不标的话下游会拿它去查副本，查不到就静默跳过。
+    _cs = canonical_set(setname)
+    _set_val = _cs or setname
+    return {"set": _set_val, "_set未知": not _cs, "slot": slot, "level": level,
             "cap": cap, "main": main, "subs_raw": clean}
 
 
