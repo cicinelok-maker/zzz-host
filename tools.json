@@ -1069,6 +1069,34 @@
    "destructive": false
   },
   {
+   "name": "zzz_guide_disc",
+   "cmd": "python tools/zzz_guide_disc.py",
+   "args": [
+    {
+     "pos": "agent"
+    },
+    {
+     "flag": "--json"
+    },
+    {
+     "flag": "--out"
+    }
+   ],
+   "json_output": true,
+   "exit_codes": [
+    0,
+    3,
+    4,
+    8,
+    9
+   ],
+   "purpose": "读游戏内「养成指南 → 方案概览 → 驱动盘推荐」——**官方**驱动盘推荐",
+   "outputs": [],
+   "requires": [],
+   "idempotent": true,
+   "destructive": false
+  },
+  {
    "name": "zzz_guide_max",
    "cmd": "python tools/zzz_guide_max.py",
    "args": [],

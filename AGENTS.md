@@ -174,13 +174,14 @@ python tools/zzz_daily.py 佩洛伊斯 --run      # 真跑
 
 ### 结构化输出
 
-**实测过**（对每个工具跑 `--help` 看有没有 `--json`），现在只有这 6 个有：
+**实测过**（对每个工具跑 `--help` 看有没有 `--json`），现在只有这 7 个有：
 
 ```
 zzz_status.py          → state/status_<agent>.json
 zzz_gap.py
 zzz_guide.py
 zzz_guide_agents.py
+zzz_guide_disc.py      → 「养成指南 → 方案概览 → 驱动盘推荐」的原始 OCR
 zzz_resource.py        （在子命令上：`zzz_resource.py check --json`）
 zzz_uid.py
 ```
