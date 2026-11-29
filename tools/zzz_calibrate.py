@@ -102,6 +102,14 @@ def main() -> int:
         print("  python tools/zzz_calibrate.py --auto")
         return 0
 
+    # **参数校验必须在 `Vision()` 之前**（BUG-088，2026-11-29）。
+    #
+    # `Vision()` 会去找游戏窗口 —— 游戏没开就抛错。于是「界面名打错了」
+    # 和「游戏没开」长得一模一样，而前者重试一万次也没用。
+    # 这和 `core/cli` 把「参数错」拆成 exit 9 是同一个道理。
+    if args.name not in names:
+        print(f"✘ 「{args.name}」不在界面清单里。用 --list 看看")
+        return 2
     vs = Vision()
     win = live.find_window()
     if not win:
@@ -123,8 +131,24 @@ def main() -> int:
         print(f"  拍 {args.samples} 帧…")
         # **capture() 自己会存盘**，不要在外面再 save 一遍
         # （之前写成 data[name] = rec 会把整个库覆盖成一个 dict）
+        # **`capture()` 可能什么都没写**（BUG-085，2026-11-29）。
+        #
+        # 它一帧都没读到文字时会**不写盘**并返回当前库 —— 而这里原来
+        # **无条件**打「✔ 已写入」。
+        #
+        # 「报成功但没写」是最坏的一类：以后 `describe()` 认不出这个界面，
+        # 你会以为「校准过了」而不再查。
+        _before = len(fp.load())
         fp.capture(vs, name, samples=args.samples)
-        print(f"  ✔ 已写入 state/fingerprints.json（{name}）")
+        _after_d = fp.load()
+        if name not in _after_d:
+            print(f"  ✘ **没有写进指纹库**（「{name}」不在里面）")
+            print(f"     库现在 {len(_after_d)} 条。可能原因：这一帧没读到文字 / "
+                  f"写库被骤降闸拒了。")
+            print(f"     别当成功了 —— 换个界面再试，或先跑 --list 看现状。")
+            return False
+        print(f"  ✔ 已写入 state/fingerprints.json"
+              f"（{name}，库 {_before} -> {len(_after_d)} 条）")
         return True
 
     if args.auto:
@@ -148,9 +172,6 @@ def main() -> int:
             print(f"  {n:<16}{_status(n)}")
         return 0
 
-    if args.name not in names:
-        print(f"✘ 「{args.name}」不在界面清单里。用 --list 看看")
-        return 2
     ok = do_one(args.name)
     return 0 if ok else 1
 

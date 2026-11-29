@@ -118,7 +118,10 @@ def thumb_x(vs, y: int) -> tuple[int, float, float]:
 
 def find_slider_rows(vs) -> list[tuple[int, str]]:
     """在当前屏找所有滑块行。返回 [(y, 项目名)]。"""
-    NAMES = ("普通攻击", "闪避", "支援技", "特殊技", "连携技", "核心技", "音擎")
+    # **不含「音擎」**（BUG-009，2026-11-29）：音擎那一行是**等级选择器**，
+    # 不是滑块。原来把它列进来，`drag_one` 会去拖一根不存在的滑块 ——
+    # 拖到的是别的东西，还记成「音擎 ✔ 拉满」。
+    NAMES = ("普通攻击", "闪避", "支援技", "特殊技", "连携技", "核心技")
     rows = []
     for it in vs.items((450, 500, 750, 1050)):
         t = (it.get("text") or "").strip()
@@ -218,7 +221,11 @@ def main() -> int:
     # 现在：`argparse` 放在**第一行**，`--help` 在这里就退出，
     # 下面的 `Vision()/Input()/Ui()` 一行都不会执行。
     import argparse as _argparse
-    _Parser(
+    # **会点「确定」提交目标等级配置**（BUG-010，2026-11-29）。
+    # 这个工具真的会改游戏里的养成目标 —— 和 `zzz_level` 同一档。
+    # 不标 destructive 的话 `--help` 不打警告，`tools.json` 也写 false，
+    # 接手的 agent 会当它是只读工具直接跑。
+    _Parser(destructive=True,
         description="把养成指南里的技能等级拉满（**会点游戏**，加 --help 只看说明，不会动）"
     ).parse_args()
 
@@ -250,6 +257,13 @@ def main() -> int:
     print("拉满所有技能滑块…")
     res = maximize_all(ui)
     ok = sum(1 for v in res.values() if v)
+    # **一个滑块都没读到 = 失败**（BUG-008，2026-11-29）。
+    # 原来 `0/0 拉满` 和「全部拉满」走同一条输出 —— 读的人会以为成功了，
+    # 而实际上一个都没拖（面板没加载 / 认错行）。
+    if not res:
+        print("  ✘ **一个滑块都没读到** —— 面板可能没加载出来，或者认错了行")
+        print("     这不是「0 个需要拉」，是**没读到**。重跑一次。")
+        return 6
     print(f"\n{ok}/{len(res)} 拉满")
 
     # 确定

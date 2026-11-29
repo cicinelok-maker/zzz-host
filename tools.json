@@ -1050,13 +1050,14 @@
    "exit_codes": [
     0,
     3,
-    4
+    4,
+    6
    ],
    "purpose": "把所有技能滑块拉到最右（满级）",
    "outputs": [],
    "requires": [],
    "idempotent": true,
-   "destructive": false
+   "destructive": true
   },
   {
    "name": "zzz_guide_plan",
