@@ -3717,3 +3717,90 @@ if i > 0 and sig == last_sig:
 | **风格/重复/死代码** | 10 | 批量判定（多数是「删掉/统一」） |
 | **其它（要看）** | 27 | 按「报成功 / 数错 / 少读」再筛 |
 
+## P3 第四批：`--help` 的 Markdown + 缓存无上限 + **一个只在半夜失败的测试**
+
+## BUG-074 `--help` 里打出裸星号 —— **修了，实际 11 处不是 1 处**
+
+`DESTRUCTIVE_NOTE` 里是 Markdown：
+
+```
+⚠ 这个工具会**真的改游戏数据**：
+```
+
+而 `argparse.RawDescriptionHelpFormatter` 是**原样输出**的 —— 用户看到裸星号。
+
+**实测同类还有 10 处**（`zzz_agent_plan`×2 / `zzz_equip`×3 / `zzz_gap` /
+`zzz_guide_max` / `zzz_guide_plan` / `zzz_guide_stats`），其中**两处是
+多行拼接的 `help`** —— 我第一版只改了第一段，AST 看到的拼完整串里还有。
+
+**修法**：全部改成「」强调（中文本来就这样），并加 **AST 守卫**：
+`Call` 的 `help=` / `description=` 常量里含 `**` 就红。
+
+**变异验证**：往 `zzz_gap.py` 的 `help=` 塞回一个 `**` -> `run_tests exit=1`。
+
+## BUG-068 `_ocr_cache` 无上限增长 —— **修了**
+
+```python
+key = (self._frame_id, region, round(scale, 2))
+```
+
+`_frame_id` 一变，**旧 key 永远不可达**，但 dict 里一直留着。
+原来**只在 `force=True` 时 `clear()`**，而自然过期刷帧**只 +1 不清**：
+
+> 每抓一帧 -> 多 N 条不可达的 key -> 跑几小时就是几万条
+
+而 `zzz_disc_v2` 那种「滚 30 屏、每屏 OCR 十几块」的工具正好是
+**长时间跑 + 高频换帧**。
+
+**修法**：`_frame_id += 1` 之后**立刻 `clear()`**。
+
+## **顺带抓到一个只在 00:00~04:00 才失败的测试**
+
+跑到这一步时（**本地时间 00:02**）突然红了三条：
+
+```
+FAIL: test_bare_list        AssertionError: 0 != 1
+FAIL: test_legacy_dict      AssertionError: 0 != 3
+FAIL: test_new_schema
+```
+
+**原因**：
+
+```python
+def _today(self):                       # 测试自己算的「今天」
+    return time.strftime("%Y-%m-%d")    # 自然日
+```
+
+而 `count_today()` 用的是 `farm_log._today()` —— **游戏日，04:00 换天**。
+
+于是**本地 00:00~04:00** 跑：
+
+```
+写记录时用的 date  = 11-30（自然日）
+count_today 比的是  11-29（游戏日）
+-> 0 != 1
+```
+
+**这是最坑的一类测试**：白天跑永远是绿的，CI 上也永远发现不了 ——
+**只有半夜跑的人会看到**。而它测的正是 **H1 修的那个游戏日边界**。
+
+**修法**：`_today()` 改成 `farm_log._today()`。
+
+**顺带核实**：
+- `test_filters_by_day_and_agent`（L9888）用的是 `zzz_disc_daily` 自己的日期
+  逻辑，**和 `farm_log` 无关** -> 不改
+- L12886 那个 `return time.strftime("%Y-%m-%d")     # 00:00 就换天` 在
+  **docstring 里**，是 H1 的**说明** -> 不是 bug
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-074** | **修了**（11 处 + AST 守卫 + 变异验证） |
+| **BUG-068** | **修了**（换帧清缓存） |
+| **测试时间依赖** | **修了**（`TestFarmLogSchema._today` 用游戏日） |
+
+测试 644 -> **646**。
+
+**P3 进度：9 / 47。**
+

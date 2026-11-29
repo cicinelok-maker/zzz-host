@@ -226,7 +226,7 @@ def main() -> int:
     # 不标 destructive 的话 `--help` 不打警告，`tools.json` 也写 false，
     # 接手的 agent 会当它是只读工具直接跑。
     _Parser(destructive=True,
-        description="把养成指南里的技能等级拉满（**会点游戏**，加 --help 只看说明，不会动）"
+        description="把养成指南里的技能等级拉满（会点游戏，加 --help 只看说明，不会动）"
     ).parse_args()
 
     from core import Vision, Input, Ui, anchors

@@ -739,7 +739,7 @@ def main() -> int:
     ap.add_argument("--again", action="store_true",
                     help="今天已经刷过也再刷（默认会拦）。透传给 `od_material_farm`")
     ap.add_argument("--then-build", action="store_true",
-                    help="刷完之后**接着把材料花掉**（调 `zzz_daily --run --skip farm`）。"
+                    help="刷完之后接着把材料花掉（调 `zzz_daily --run --skip farm`）。"
                          "不加就只刷不用 —— 材料躺在仓库里")
     args = ap.parse_args()
 

@@ -212,7 +212,7 @@ def main() -> int:
     # 下面的 `Vision()/Input()/Ui()` 一行都不会执行。
     import argparse as _argparse
     _Parser(
-        description="读养成指南的属性&等级页（**会点游戏**，加 --help 只看说明，不会动）"
+        description="读养成指南的属性&等级页（会点游戏，加 --help 只看说明，不会动）"
     ).parse_args()
 
     import json

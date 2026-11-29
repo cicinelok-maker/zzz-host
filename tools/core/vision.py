@@ -214,6 +214,17 @@ class Vision:
             self._img = live.grab(self.win)
             self._img_t = now
             self._frame_id += 1
+            # **换帧就清缓存**（BUG-068，2026-11-29）。
+            #
+            # 缓存 key 是 `(_frame_id, region, scale)` —— `_frame_id` 一变，
+            # 旧 key **永远不可达**，但 dict 里一直留着。原来只在
+            # `force=True` 时 clear（L220 那边），而自然过期刷帧**只 +1 不清**：
+            #
+            #     每抓一帧 -> 多 N 条不可达的 key -> 跑几小时就是几万条
+            #
+            # 而 `zzz_disc_v2` 那种「滚 30 屏、每屏 OCR 十几块」的工具
+            # 正好是长时间跑 + 高频换帧。
+            self._ocr_cache.clear()
             if force:
                 # 强制刷帧必须同时清 OCR 缓存，否则换界面后还会读到上一屏的文字
                 with self._lock:

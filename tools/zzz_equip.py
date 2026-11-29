@@ -218,7 +218,7 @@ def main() -> int:
         # **看起来像查看**的命令，会挑默认角色的 **1 号位**一路点升级 ——
         # 花材料、不可逆。用 0 表示「没指定」，由下面按子命令分别处理。
         p.add_argument("--slot", type=int, default=0,
-                       help="位号 1~6。**upgrade/equip 必须显式指定**；"
+                       help="位号 1~6。「upgrade/equip 必须显式指定」；"
                             "show 不给就显示全部")
         p.add_argument("--set", dest="set_name", default="")
         p.add_argument("--agent", default=_DEFAULT_AGENT)
@@ -228,8 +228,8 @@ def main() -> int:
     # `show` 是只读的，不需要。
     for p in (u, e):
         p.add_argument("--dry", action="store_true",
-                       help="只打印「要动哪块盘、会干什么」，**不点任何按钮**。"
-                            "注意：它会**导航到盘面**（否则不知道要动哪块），"
+                       help="只打印「要动哪块盘、会干什么」，「不点任何按钮」。"
+                            "注意：它会「导航到盘面」（否则不知道要动哪块），"
                             "所以要 1~2 分钟，不是瞬时")
     args = ap.parse_args()
 

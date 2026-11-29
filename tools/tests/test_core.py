@@ -4192,8 +4192,21 @@ class TestFarmLogSchema(unittest.TestCase):
         return FL, tmp
 
     def _today(self):
-        import time
-        return time.strftime("%Y-%m-%d")
+        # **必须和 `farm_log._today()` 同一个口径**（2026-11-30 半夜实测）。
+        #
+        # 原来这里用 `time.strftime("%Y-%m-%d")`（**自然日**），而
+        # `count_today()` 用的是 `farm_log._today()`（**游戏日**，04:00 换天）。
+        #
+        # 于是**本地时间 00:00~04:00** 跑测试必红：
+        #
+        #     写记录时用的 date = 11-30（自然日）
+        #     count_today 比的是 11-29（游戏日）
+        #     -> 0 != 1
+        #
+        # 实测就是 **00:02 跑的时候红的**，白天跑一直是绿的。
+        # **这种测试最坑：CI 上永远不会发现，只有半夜跑的人会。**
+        from core import farm_log as _FL
+        return _FL._today()
 
     def test_new_schema(self):
         FL, tmp = self._with_log({"_schema": 2, "records": [
@@ -14924,3 +14937,67 @@ class TestBatchModeReportsFailure(unittest.TestCase):
             self.assertIn("if not PY:", body,
                           f"{name} 里 `PY` 可能是空串，而 main() 没拦 —— "
                           f"`subprocess.run([\"\", ...])` 抛出的是看不懂的错")
+
+
+class TestHelpTextHasNoMarkdown(unittest.TestCase):
+    """`--help` 里不许出现 Markdown 粗体（BUG-074）。
+
+    ## 病
+
+    `DESTRUCTIVE_NOTE` 原来是：
+
+        ⚠ 这个工具会**真的改游戏数据**：
+
+    而 `argparse.RawDescriptionHelpFormatter` 是**原样输出**的 ——
+    用户看到的是**裸星号**。
+
+    实测同样的写法还有 **8 处**（`zzz_agent_plan` / `zzz_equip` /
+    `zzz_gap` / `zzz_guide_max` / `zzz_guide_plan` / `zzz_guide_stats`）。
+
+    ## 这条守什么
+
+    用 **AST** 找 `Call` 里的 `help=` / `description=` 参数，
+    值里含 `**` 就红。**字符串拼接、变量引用抓不到**（那些少见），
+    但**字面量**这一类的实战覆盖面足够。
+
+    强调请用「」—— 中文本来就习惯这个，而且在**纯文本里真的是强调**。
+    """
+
+    def test_no_markdown_in_help(self):
+        import ast
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for f in sorted(root.rglob("*.py")):
+            if "_legacy" in str(f) or f.name.startswith("test"):
+                continue
+            try:
+                tree = ast.parse(f.read_text(encoding="utf-8", errors="replace"))
+            except SyntaxError:
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                for kw in node.keywords or []:
+                    if kw.arg not in ("help", "description"):
+                        continue
+                    v = kw.value
+                    if (isinstance(v, ast.Constant)
+                            and isinstance(v.value, str)
+                            and "**" in v.value):
+                        bad.append(
+                            "{}:{}  {}=...{!r}".format(
+                                f.name, node.lineno, kw.arg, v.value[:40]))
+        self.assertEqual(
+            bad, [],
+            "`--help` 是**原样输出**的（RawDescriptionHelpFormatter），"
+            "Markdown 会变成裸星号。强调请用「」：\n  " + "\n  ".join(bad))
+
+    def test_destructive_note_has_no_markdown(self):
+        """`DESTRUCTIVE_NOTE` 单独钉一下 —— 它出现在**每个破坏性工具**的 help 里。"""
+        import pathlib
+        import sys
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import cli
+        self.assertNotIn("**", cli.DESTRUCTIVE_NOTE,
+                         "`DESTRUCTIVE_NOTE` 里还有 Markdown —— 会显示成裸星号")
