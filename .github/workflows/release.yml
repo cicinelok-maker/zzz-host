@@ -20,6 +20,19 @@ on:
 permissions:
   contents: write
 
+# **Windows runner 的 stdout 是 cp1252，打中文会直接崩**（2026-11-29 实测）。
+#
+# 实测：`角色数据完整性` 那步死在
+#
+#     print(f"角色 {len(chars)} 个")
+#     UnicodeEncodeError: 'charmap' codec can't encode characters ...
+#
+# 不是逻辑错，是**编码**错。整个 job 统一开 UTF-8，
+# 免得每一步各自踩一次（只有某几步恰好没打中文才侥幸活着）。
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: "1"
+
 jobs:
   # ============================================================ 自检
   verify:
