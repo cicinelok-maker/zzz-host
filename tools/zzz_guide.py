@@ -930,7 +930,19 @@ def read_detail_all(ui: Ui, max_scroll: int = 40) -> dict:
         vs.frame(force=True)
         sig = vs.text((600, 380, 1800, 1080))
         if i > 0 and sig == last_sig:
-            break                       # 滚不动了
+            # **滚不动了要说出来**（BUG-021，2026-11-29）。
+            #
+            # 这个 break 是「画面不再变化」—— 可能是**真滚到底了**，
+            # 也可能是**页面还在加载 / 卡住了**。两种情况都会走到这里，
+            # 而原来**一句提示都没有** —— 少读了几节谁也不知道。
+            #
+            # 而攻略数据是「读缺口」的唯一来源，少一节 = 那几个材料永远
+            # 不会出现在缺口里。
+            _secs = len(merged.get("分节") or [])
+            print(f"  · 滚到第 {i} 屏时画面不再变化（已读到 {_secs} 节）")
+            if i < max_scroll:
+                print(f"    如果这个角色还有更多分节，说明**没读全** —— 重跑一次")
+            break
         last_sig = sig
 
         d = read_detail(ui)

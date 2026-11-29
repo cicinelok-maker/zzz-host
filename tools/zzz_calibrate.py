@@ -157,6 +157,15 @@ def main() -> int:
         print("  2 按回车让它拍")
         print("  3 输入 s 跳过 / q 退出")
         print()
+        # **要看 `do_one` 的返回值**（BUG-089，2026-11-29）。
+        #
+        # 原来 `do_one(n)` 的返回值直接丢，末尾**恒 `return 0`** ——
+        # 一个界面都没校准成功（画面一直在动画 / capture 读不到字）
+        # 也会报成功。
+        #
+        # 而 `do_one` 内部早就是「没写进库就返回 False」（BUG-085），
+        # 只是**调用方从来没看过它**。
+        _ok_done, _failed = 0, []
         for n in names:
             print(f"── {n} ──  （{_status(n)}）")
             cmd = input("  站好了按回车，s 跳过，q 退出： ").strip().lower()
@@ -164,12 +173,22 @@ def main() -> int:
                 break
             if cmd == "s":
                 continue
-            do_one(n)
+            if do_one(n):
+                _ok_done += 1
+            else:
+                _failed.append(n)
             print()
         print()
         print("完成。当前指纹库：")
         for n in names:
             print(f"  {n:<16}{_status(n)}")
+        print()
+        print(f"  这次成功 {_ok_done} 个，失败 {len(_failed)} 个（跳过的不算）")
+        if _failed:
+            print(f"  ✘ 这些没校准成功：{'、'.join(_failed)}")
+        if _failed and _ok_done == 0:
+            print("  ✘ **一个都没成功** —— 别当校准好了")
+            return 1
         return 0
 
     ok = do_one(args.name)
