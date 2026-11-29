@@ -107,7 +107,9 @@ def read_disc(vs: Vision) -> dict:
         bare = re.sub(r"\+\d+", "", nm).strip()
         if not bare:
             continue
-        if _vb.stat_name_of(bare) not in _vb.STATS:
+        # **唯一口径**（BUG-038）：`STATS` + `STATS_MAIN_EXTRA` + 「X属性伤害加成」。
+        # 原来只查 `STATS`，于是主词条「以太属性伤害加成」被判成「不认识的词条」。
+        if not _vb.is_valid_stat(_vb.stat_name_of(bare)):
             continue
         clean.append((nm, val))
     # 套装名繁简归一：OCR 有时读「自由藍调」有时读「自由蓝调」，

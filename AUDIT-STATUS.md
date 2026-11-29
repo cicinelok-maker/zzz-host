@@ -2561,3 +2561,79 @@ for node in ast.walk(tree):
 
 **P2 进度：13 / 63。**
 
+## P2 第五批：词条白名单统一成**一个口径**（BUG-038）
+
+### 病：实测比报告说的更清楚
+
+审计说「6 处 2 种口径」。实测：
+
+| 位置 | 用什么 | 判定 |
+|---|---|---|
+| `zzz_disc_train.py:110` | **只 `STATS`** | 主词条「以太属性伤害加成」判**无效** |
+| `zzz_disc_v2.py` | `list(STATS) + list(EXTRA)` **现拼** | ✓ |
+| `zzz_plan.py` ×2 | `list(STATS) + list(EXTRA)` **现拼** | ✓ |
+| **`zzz_status.py:261`** | **只 `STATS`** | **读不到主词条** |
+
+两套集合的差别正好落在**主词条**上：
+
+```
+STATS  22 项：攻击力 / 暴击率 / 暴击伤害 / 生命值 / 防御力 ...
+EXTRA  20 项：以太伤害加成 / 物理伤害加成 / 火伤害加成 / 冰伤害加成 ...
+
+「以太属性伤害加成」  in STATS -> False     in EXTRA -> True
+```
+
+### 真正的 bug 是 `zzz_status`
+
+它扫的是 `for k in vocab.STATS` —— **漏了 `EXTRA`**。
+
+于是**同一块盘**：
+· `zzz_status` 读主词条 -> **空**
+· `zzz_disc_v2` / `zzz_plan` 读主词条 -> **「以太属性伤害加成」**
+
+**而 `zzz_status` 写出来的 `status_<agent>.json` 是下游十几个工具的数据源。**
+
+### 修法：`ALL_STATS` + `is_valid_stat()`
+
+`vocab.py` 里加两个**唯一**的东西：
+
+```python
+ALL_STATS = tuple(STATS) + tuple(STATS_MAIN_EXTRA)     # 解析主词条时唯一该扫的
+
+def is_valid_stat(name) -> bool:                       # 判「认不认识」时唯一的
+    ...
+    if "属性伤害加成" in n:                             # 两种写法都认
+        if n.replace("属性伤害加成", "伤害加成") in STATS_MAIN_EXTRA:
+            return True
+```
+
+**四处改成调它们**：`zzz_disc_train` / `zzz_disc_v2` / `zzz_plan`×2 / **`zzz_status`**。
+
+### 一个区分：解析 ≠ 校验
+
+三处 `zzz_plan` / `zzz_disc_v2` 的 `startswith` 循环是**在 OCR 文本里找主词条**
+（解析），不是判合不合法。所以它们改成扫 `ALL_STATS`，**不改用 `is_valid_stat`**
+（那会改成「精确匹配」，语义就错了）。
+
+而 `zzz_disc_train:110` 是**校验**（「这个词条认不认识」）—— 用 `is_valid_stat`。
+
+**报告把这两件事算成同一类了。分开之后才看得清哪个是真 bug。**
+
+### 变异验证
+
+```
+把 ALL_STATS 改成 tuple(STATS)（丢掉 EXTRA）
+  -> run_tests exit=1  ✔ 红了（测试有效）
+已还原
+```
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-038** | **修了**（`ALL_STATS` + `is_valid_stat` + 5 处统一 + 3 条测试 + 变异验证） |
+
+测试 611 -> **614**。
+
+**P2 进度：14 / 63。**
+

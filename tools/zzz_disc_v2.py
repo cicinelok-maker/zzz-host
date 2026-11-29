@@ -160,8 +160,7 @@ def main() -> int:
                         q = part.strip()
                         # **同时查 STATS_MAIN_EXTRA**（RT-15）——
                         # 「以太属性伤害加成」这种写法在 STATS 里没有。
-                        if any(q.startswith(k) for k in
-                               list(_vb.STATS) + list(_vb.STATS_MAIN_EXTRA)):
+                        if any(q.startswith(k) for k in _vb.ALL_STATS):
                             main_txt = q
                             break
                 main_raw = ""

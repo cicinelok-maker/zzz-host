@@ -14027,3 +14027,81 @@ class TestUnitTestsDoNotTouchTheGame(unittest.TestCase):
             "单元测试里出现了**真碰游戏**的调用 —— 干净机器上会 skip，"
             "而 skip 也算绿：\n  " + "\n  ".join(bad)
             + "\n  需要游戏的测试请放 tools/tests/test_live.py")
+
+
+class TestStatWhitelistIsOneSource(unittest.TestCase):
+    """词条白名单只有**一个口径**（BUG-038）。
+
+    ## 病：6 处、2 种口径，同一块盘判出不同结论
+
+    | 位置 | 用什么 |
+    |---|---|
+    | `zzz_disc_train.py:110` | **只 `STATS`** |
+    | `zzz_disc_v2.py` | `STATS + STATS_MAIN_EXTRA`（现拼） |
+    | `zzz_plan.py` ×2 | `STATS + STATS_MAIN_EXTRA`（现拼） |
+    | `zzz_status.py:261` | **只 `STATS`** ← **真正的 bug** |
+
+    两套集合的差别正好落在**主词条**上：
+
+    ```
+    STATS  22 项：攻击力 / 暴击率 / 暴击伤害 ...
+    EXTRA  20 项：以太伤害加成 / 物理伤害加成 / 火伤害加成 ...
+    「以太属性伤害加成」  in STATS -> False   in EXTRA -> True
+    ```
+
+    **于是「以太属性伤害加成」这种主词条**：
+    · `zzz_status` 读不到（只扫 STATS）-> 主词条空
+    · `zzz_disc_v2` / `zzz_plan` 读得到
+
+    ## 现在
+
+    `vocab.ALL_STATS` 是**唯一**该扫的那一份；`is_valid_stat()` 是**唯一**的判定。
+    """
+
+    def _v(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import vocab
+        return vocab
+
+    def test_all_stats_covers_both_sets(self):
+        v = self._v()
+        for name in list(v.STATS) + list(v.STATS_MAIN_EXTRA):
+            self.assertIn(name, v.ALL_STATS, f"{name} 不在 ALL_STATS 里")
+        self.assertEqual(len(v.ALL_STATS),
+                         len(set(v.ALL_STATS)),
+                         "ALL_STATS 有重复")
+        self.assertGreaterEqual(
+            len(v.ALL_STATS), len(v.STATS) + len(v.STATS_MAIN_EXTRA),
+            "ALL_STATS 少了东西")
+
+    def test_is_valid_stat_accepts_both_spellings(self):
+        """「X伤害加成」和「X属性伤害加成」都要认。"""
+        v = self._v()
+        for name in ("攻击力", "以太伤害加成", "以太属性伤害加成",
+                     "火属性伤害加成", "暴击率"):
+            self.assertTrue(v.is_valid_stat(name), f"{name} 被判成不认识")
+        for name in ("随便什么鬼", "", "  "):
+            self.assertFalse(v.is_valid_stat(name), f"{name!r} 被判成认识")
+
+    def test_no_site_rebuilds_the_pair(self):
+        """源码里不许再自己 `STATS + STATS_MAIN_EXTRA` 现拼一遍。"""
+        import pathlib
+        import re
+        tools = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for f in sorted(tools.rglob("*.py")):
+            if "_legacy" in str(f) or f.name.startswith("test") or f.name == "vocab.py":
+                continue
+            for n, line in enumerate(
+                    f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                if line.strip().startswith("#"):
+                    continue
+                # 抓 `list(X.STATS) + list(X.STATS_MAIN_EXTRA)` 这种现拼
+                if re.search(r"list\(\w+\.STATS\)\s*\+\s*list\(\w+\.STATS_MAIN_EXTRA\)",
+                             line):
+                    bad.append(f"{f.name}:{n}  {line.strip()[:60]}")
+        self.assertEqual(bad, [],
+                         "这些地方又在自己拼两套集合 —— 用 vocab.ALL_STATS：\n  "
+                         + "\n  ".join(bad))

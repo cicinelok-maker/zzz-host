@@ -142,8 +142,61 @@ def stat_name_of(text: str) -> str:
     return best[0] if len(best) == 1 else t
 
 
+#: **两套集合合起来** —— 解析主词条时**唯一**该扫的那一份（BUG-038）。
+#:
+#: 原来三处各自 `list(STATS) + list(STATS_MAIN_EXTRA)` 现拼一遍，
+#: 而 `zzz_status.py` 只用了 `STATS` —— **漏掉 EXTRA 就等于读不到
+#: 「以太属性伤害加成」这类主词条**，同一块盘在那个工具里主词条是空的。
+ALL_STATS = tuple(STATS) + tuple(STATS_MAIN_EXTRA)
 
 
+def is_valid_stat(name: str) -> bool:
+    """这个词条名是不是「我们认识的词条」—— **唯一口径**（BUG-038，2026-11-29）。
 
+    ## 病：5 处、3 种口径
 
+    实测全仓判「词条合不合法」的地方：
 
+    | 位置 | 用什么 |
+    |---|---|
+    | `zzz_disc_train.py:110` | **只 `STATS`** |
+    | `zzz_disc_v2.py:164` | `STATS + STATS_MAIN_EXTRA` |
+    | `zzz_plan.py:173` / `:203` | `STATS + STATS_MAIN_EXTRA` |
+    | `zzz_status.py:261` | **只 `STATS` + 前缀匹配** |
+
+    而两套集合的差别正好落在**主词条**上：
+
+    ```
+    STATS       22 项：攻击力 / 暴击率 / 暴击伤害 / ...
+    EXTRA       20 项：以太伤害加成 / 物理伤害加成 / 火伤害加成 / ...
+    「以太属性伤害加成」  in STATS -> False   in EXTRA -> True
+    ```
+
+    **于是同一块盘、同一个主词条，`zzz_disc_train` 判「不认识的词条」、
+    `zzz_disc_v2` 判「认识」。**
+
+    ## 还多一种写法
+
+    游戏里两种写法都有：
+
+    · `以太伤害加成`        （EXTRA 里的形态）
+    · `以太属性伤害加成`    （OCR 读出来的形态）
+
+    所以 `is_valid_stat` 除了直查两套集合，还要把「属性伤害加成」
+    归一成「伤害加成」再查一次。
+
+    ## 这个函数**只管「合不合法」**
+
+    「读到主词条是哪一段」（`zzz_status.py:261` 那种前缀匹配）是**解析**，
+    不是校验 —— 那边仍然自己扫，但**判完之后要调这里**。
+    """
+    n = (name or "").strip()
+    if not n:
+        return False
+    if n in ALL_STATS:
+        return True
+    # 「X属性伤害加成」 -> 「X伤害加成」
+    if "属性伤害加成" in n:
+        if n.replace("属性伤害加成", "伤害加成") in STATS_MAIN_EXTRA:
+            return True
+    return False

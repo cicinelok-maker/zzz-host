@@ -258,7 +258,12 @@ def main() -> int:
             seg = txt2.split("主属性", 1)[1].split("副属性", 1)[0]
             for part in seg.split("|"):
                 q = part.strip()
-                if any(q.startswith(k) for k in vocab.STATS):
+                # **用 `ALL_STATS`，不是 `STATS`**（BUG-038，2026-11-29）。
+                # 原来只扫 `STATS`（22 项副词条），**漏了 `STATS_MAIN_EXTRA`** ——
+                # 于是「以太属性伤害加成」这类**主词条**在这里读不到，
+                # 同一块盘在 `zzz_disc_v2` / `zzz_plan` 里却有主词条。
+                # **同一块盘、不同工具、不同结论。**
+                if any(q.startswith(k) for k in vocab.ALL_STATS):
                     main = q
                     break
         # 主词条校验：这个主词条适不适合这个角色
