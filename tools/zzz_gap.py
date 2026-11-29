@@ -639,6 +639,9 @@ def main() -> int:
     ap.add_argument("--max-elec", type=int, default=240,
                     help="本轮电量上限，默认 240（一次满电）。"
                          "超出自动截断次数，剩下的留给下一轮")
+    ap.add_argument("--then-build", action="store_true",
+                    help="刷完之后**接着把材料花掉**（调 `zzz_daily --run --skip farm`）。"
+                         "不加就只刷不用 —— 材料躺在仓库里")
     args = ap.parse_args()
 
     d = plan(args.agent)
@@ -695,7 +698,43 @@ def main() -> int:
         print(f"     缺了它会拒绝拼命令（而不是拼个残缺命令去刷错本）。")
         print(f"     补法：在 `tools/dungeon_data.json` 里加一张"
               f"「材料 → 具体挑战」的对照表。")
-    return do_farm(d["行"], max_elec=args.max_elec, run_it=args.run)
+    rc = do_farm(d["行"], max_elec=args.max_elec, run_it=args.run)
+
+    # **刷完要把材料花掉，不然链条断在中间**（2026-11-29）。
+    #
+    # 用户的说法最准：「这两个如果指名要养成某个角色的话不是应该连在一起的吗，
+    # 形成自动养成刷本链条」。
+    #
+    # 原来 `zzz_gap --run` 到此为止 —— **材料刷回来了，但没人用**。
+    # 而「用材料养成」是 `zzz_daily` 的活（它的步骤表：
+    #   音擎强化/改装 → 等级培训+晋升 → 技能转化+升级 → 核心技
+    #   → 驱动盘换装 → 驱动盘升级 → **刷本**）
+    #
+    # 所以这里接上第三环，并 **`--skip farm`** ——
+    # 刷本刚由 `zzz_gap` 按缺口做过了，`zzz_daily` 再刷一遍就是重复花电量。
+    if args.then_build and args.run:
+        print()
+        print("╔" + "═" * 62 + "╗")
+        print("║ 接着把材料花掉（zzz_daily --run --skip farm）" + " " * 20 + "║")
+        print("╚" + "═" * 62 + "╝")
+        import subprocess as _sp
+        cmd = [sys.executable, "-u", str(BASE / "tools" / "zzz_daily.py"),
+               args.agent, "--run", "--skip", "farm"]
+        print(f"  ▶ {' '.join(cmd[1:])}")
+        r = _sp.run(cmd, cwd=str(BASE), text=True,
+                    encoding="utf-8", errors="replace",
+                    env={**__import__("os").environ,
+                         "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
+                    timeout=14400)
+        if r.returncode != 0:
+            print(f"  ⚠ 养成那步返回 {r.returncode}（材料可能没用完）")
+            return r.returncode
+        print("  ✔ 养成完成")
+    elif args.then_build and not args.run:
+        print()
+        print("  （--then-build 只在 --run 时生效 —— 计划模式不花材料）")
+
+    return rc
 
 
 if __name__ == "__main__":

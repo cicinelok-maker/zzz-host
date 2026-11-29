@@ -1745,26 +1745,49 @@ class TestGrindStatusCache(unittest.TestCase):
     """
 
     def test_fresh_file_returns_fast(self):
+        """**自己造一个刚写好的状态文件**来测，不赌真实文件的年龄。
+
+        ## 原来这测试会随时间自己红
+
+        它拿 `state/status_*.json` 里第一个文件，看有没有 `_ts`，然后
+        要求 `status(agent, max_age=3600)` 在 5 秒内返回。
+
+        而**那个文件是上一次真机跑出来的** —— 一小时后它就不「新鲜」了，
+        测试于是去真读游戏、超时变红。
+
+        **实测**：13:0x 刷的 4 个文件，14:4x 跑测试就红了，
+        而代码一行没改。**这种测试比没有更糟** —— 它会让人去查一个不存在的问题。
+
+        现在：**写一个临时 `status_<名字>.json`，`_ts` 用当前时间**，
+        测完删掉。**和真实文件的年龄彻底解耦。**
+        """
+        import json
         import time
         import sys
         import pathlib
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import zzz_grind as zg
-        # 先确认有可用的 status 文件
         st_dir = pathlib.Path(zg.BASE) / "state"
-        files = sorted(st_dir.glob("status_*.json"))
-        if not files:
-            self.skipTest("没有 status 文件")
-        import json
-        d = json.loads(files[0].read_text(encoding="utf-8"))
-        agent = d.get("agent") or files[0].stem.replace("status_", "", 1)
-        if not d.get("_ts"):
-            self.skipTest("文件里没有 _ts 时间戳")
-        t0 = time.time()
-        zg.status(agent, max_age=3600)
-        dt = time.time() - t0
-        self.assertLess(dt, 5.0,
-                        f"max_age=3600 时仍花了 {dt:.1f} 秒 —— 说明还是去重读游戏了")
+        st_dir.mkdir(parents=True, exist_ok=True)
+        name = "_单元测试_新鲜度"
+        f = st_dir / f"status_{name}.json"
+        try:
+            f.write_text(json.dumps({
+                "agent": name, "_valid": True, "_slots_read": 0, "unread": [],
+                "total": 0.0, "blue_total": 0, "slots": [],
+                "_ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            }, ensure_ascii=False), encoding="utf-8")
+            t0 = time.time()
+            zg.status(name, max_age=3600)
+            dt = time.time() - t0
+            self.assertLess(dt, 5.0,
+                            f"max_age=3600 时仍花了 {dt:.1f} 秒 —— "
+                            f"说明还是去重读游戏了")
+        finally:
+            try:
+                f.unlink()
+            except OSError:
+                pass
 
     def test_signature_has_max_age(self):
         import inspect

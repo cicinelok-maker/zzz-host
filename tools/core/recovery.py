@@ -44,7 +44,24 @@ class WatchdogTimeout(Exception):
 # 实际上什么保护都没有。**一个让人误以为安全的东西，比没有更糟。**
 #
 # 真要超时，得在**等待循环内部**判时间（`wait_for(..., timeout=)` 就是那样做的）。
-def reset_to_world(ui, limit: int = 12) -> bool:
+#: **整页界面** —— B/ESC 退不出去或极慢，直接交给状态机。
+#:
+#: 实测（2026-11-29）：从「养成指南」走无脑按键 **12 轮 400+ 秒全白烧**，
+#: 而状态机里明明有 `养成指南 -> 更多功能 -> 主菜单 -> 世界` 的路，
+#: `go_to("世界")` **53 秒**就到了。
+#:
+#: **有地图就该看地图。**
+_DEEP_PAGES = {
+    "养成指南", "养成指南方案", "更多功能",
+    "音擎强化面板", "音擎叠影面板", "音擎推荐面板", "音擎筛选面板", "音擎回收",
+    "代理人培训", "技能详情", "技能强化面板",
+    "调律界面", "调律结果", "驱动盘定制", "驱动盘拆解页",
+    "驱动盘筛选面板", "智能弃置面板", "筛选面板", "套装网格",
+    "驱动仓库", "音擎仓库", "恶名狩猎详情", "战斗结果", "快捷手册",
+}
+
+
+def reset_to_world(ui, limit: int = 6) -> bool:
     """把界面无脑退回大世界。
 
     策略：先按 B（退出各类面板），再按 ESC（退出菜单），
@@ -70,6 +87,21 @@ def reset_to_world(ui, limit: int = 12) -> bool:
     # 连按 12 次画面一点没动（21 秒白烧）。
     # 必须点左上角那个圆形返回箭头，实测 @(96,47)。
     XY_BACK = (96, 47)
+
+    # **深页直接交给状态机**，别先烧 6 轮无脑按键。
+    try:
+        _cur = anchors.describe(ui.vs)
+    except Exception:
+        _cur = ""
+    if _cur in _DEEP_PAGES:
+        try:
+            from core.machine import Machine as _M0
+            if _M0(ui, verbose=False).go_to("世界"):
+                print(f"  [recovery] 「{_cur}」是整页界面 —— 走状态机路径，到了")
+                ui.inp.mouse_mode()
+                return True
+        except Exception:
+            pass
 
     for i in range(limit):
         if _at_world():
@@ -114,6 +146,30 @@ def reset_to_world(ui, limit: int = 12) -> bool:
     if _at_world():
         ui.inp.mouse_mode()
         return True
+    # **无脑按键失败 -> 交给状态机走明确路径**（2026-11-29）。
+    #
+    # 上面那 12 轮是「按 B / ESC 看看能不能退出去」——
+    # 对**面板**有效，对**主菜单深处的整页界面**不够：
+    #
+    # 实测：`zzz_gap` 把游戏留在「养成指南」，下一个工具调这个函数：
+    #
+    #     [recovery] 回大世界失败（当前界面：养成指南）
+    #     ... 443 秒 ...
+    #
+    # **而 `go_to("世界")` 从养成指南是通的（53 秒）。**
+    # 状态机里明明有路：养成指南 -> 更多功能 -> 主菜单 -> 世界。
+    #
+    # 差别在于：`go_to` **按状态机的路径一步步走、每步验证**，
+    # 这里只是无脑按键再判一次。**有地图就该看地图。**
+    try:
+        from core.machine import Machine as _M
+        if _M(ui, verbose=False).go_to("世界"):
+            print("  [recovery] 无脑按键退不出去，改用状态机路径 —— 到了")
+            ui.inp.mouse_mode()
+            return True
+    except Exception as _e:
+        print(f"  [recovery] 状态机兜底也出错：{type(_e).__name__}: {_e}")
+
     # 失败时把「为什么」说清楚，别只说「回大世界失败」
     try:
         got = anchors.describe(ui.vs)

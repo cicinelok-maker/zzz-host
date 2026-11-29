@@ -929,6 +929,9 @@
     },
     {
      "flag": "--max-elec"
+    },
+    {
+     "flag": "--then-build"
     }
    ],
    "json_output": true,
