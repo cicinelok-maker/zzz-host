@@ -4416,3 +4416,101 @@ from core.agent_cfg import meta as _meta
 
 **P3 进度：27 / 47。**
 
+## P3 第十三批：**我自己的补丁把 5 个词的首字母吃掉了**
+
+这一轮本来要核 BUG-106 / 107，**结果发现了一个更重要的东西**。
+
+## 怎么发现的
+
+我用 AST 分析 `test_core.py` 时，`ast.parse` 报：
+
+```
+File "<unknown>", line 3156
+    ingerprint 原来是 scan_discs 里的
+IndentationError: expected an indented block after 'for' statement on line 3154
+```
+
+**而 650 个测试是通过的** —— 说明**文件本身没坏**，是**我的分析脚本**切错了行。
+
+## 根因：`splitlines()` 会在换页符上切
+
+```python
+len(txt.splitlines())   # 15134
+len(txt.split("
+"))    # 15131
+```
+
+**差 3** —— 因为 `str.splitlines()` 除了 `\n`，还会在
+`\x0b \x0c \x1c \x1d \x1e \x85 \u2028 \u2029` 上切。
+
+而文件里有 **4 个 `\x0c`（换页符）**。
+
+## 那 4 个换页符是**我的补丁写进去的**
+
+```
+L3155:  '：\x0cingerprint 原来是'                    <- fingerprint 的 f 没了
+L3194:  '真的 \x0cingerprint 是'                     <- 同上
+L3200:  '\x0cingerprint 提到了模块级'                <- 同上
+L14682: '：\x07udit_* / cleanup_tools / \x0ceishu*'  <- audit 的 a、feishu 的 f 没了
+L14243: '它会把 \x07ssertIn(k, d)'                    <- assertIn 的 a 没了
+```
+
+**`\x07` = `\a`（响铃）、`\x0c` = `\f`（换页）** ——
+我在补丁里写的 `fingerprint` / `audit_*` / `feishu*` / `assertIn`，
+**首字母被转义掉了**。
+
+## 后果比「读起来怪」严重得多
+
+全仓有 **~30 处**用 `splitlines()` **算行号**：
+
+```
+audit_lessons.py   6 处
+audit_patterns.py  5 处
+audit_hardcode.py  2 处
+audit_generic.py   2 处
+audit_all.py / audit_self.py / audit_slim.py / gen_manifest.py …
+```
+
+于是那 4 个换页符让 `test_core.py` 的**行号整体偏了 3 行** ——
+**审计报出来的「L1234」是错的，而没人会去核对。**
+
+## 修法：把 5 处首字母补回来 + 加守卫
+
+`TestNoControlCharsInSource`：扫 `tools/**/*.py`，
+**`\n` 和 `\t` 之外的任何控制字符（0x00~0x1F）都算红**。
+
+修完：
+
+```
+test_core 里剩余控制字符: （无）
+splitlines 15130 / split(chr(10)) 15131     <- 差 1 是文件末尾换行，正常
+```
+
+## BUG-106 / 107 的判定
+
+| 项 | 结论 |
+|---|---|
+| **BUG-106** 「`per = 4` 定义从不使用」 | **已修** —— 实测 `per = 4` **只出现在注释里**（「那行定义了从未使用」= 描述旧 bug） |
+| **BUG-107** 「测试把真实中文提示漏到 stdout」 | **本轮没核**（时间花在上面那件事上），**下轮做** |
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-106** | **已修**（只在注释里） |
+| **控制字符** | **修了 5 处 + 加守卫**（**本轮主要产出**） |
+| **BUG-107** | **待办** |
+
+测试 650 -> **651**。
+
+**P3 进度：28 / 47。**
+
+## 这一轮的教训
+
+**「文件能编译、测试能过」不等于「文件是干净的」。**
+
+那 5 个控制字符在 Python 里**完全合法**（它们在注释和字符串里），
+`compile()` 不会报，`run_tests` 不会报，**只有「换一种方式读这个文件」时才会暴露**。
+
+**而它影响的是「审计报出来的行号」—— 那正是我这几轮一直依赖的东西。**
+

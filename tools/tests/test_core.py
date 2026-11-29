@@ -3152,7 +3152,7 @@ class TestDiscDedupFingerprint(unittest.TestCase):
                / "zzz_disc_v2.py").read_text(encoding="utf-8")
         tree = _ast.parse(src)
         for node in _ast.walk(tree):
-            # **名字跟着改**（BUG-103）：ingerprint 原来是 scan_discs 里的
+            # **名字跟着改**（BUG-103）：fingerprint 原来是 scan_discs 里的
             # 嵌套函数，现在提到模块级叫 disc_fingerprint —— 好让测试能 import 真的。
             if isinstance(node, _ast.FunctionDef) and node.name == "disc_fingerprint":
                 return node
@@ -3191,13 +3191,13 @@ class TestDiscDedupFingerprint(unittest.TestCase):
         self.assertNotEqual(new_fp(a), new_fp(b))    # <- 验证自己
         `
 
-        而**真的 ingerprint 是 scan_discs 里的嵌套函数，没法 import** ——
+        而**真的 fingerprint 是 scan_discs 里的嵌套函数，没法 import** ——
         所以只能重写。审计实测：把真实现里的 dd.get("main") 改成 ""，
         **全量测试仍然绿**，而真实去重已经坏了（discs_v2.json 会少一块）。
 
         ## 现在
 
-        ingerprint 提到了模块级（zzz_disc_v2.disc_fingerprint），
+        fingerprint 提到了模块级（zzz_disc_v2.disc_fingerprint），
         这条**调真的那份**。
         """
         import sys
@@ -14240,7 +14240,7 @@ class TestNoDeadTopLevelSections(unittest.TestCase):
         for k in ("专业挑战室_高维数据对照", "恶名狩猎_材料对照"):
             # **用 assertTrue 不用 assertIn**：d 是解析出来的 JSON（结构化数据），
             # 不是源码文本。而 TestSubstringAssertionRatchet 数的是
-            # 「拿未剥过的 read_text 结果做子串断言」—— 它会把 ssertIn(k, d)
+            # 「拿未剥过的 read_text 结果做子串断言」—— 它会把 assertIn(k, d)
             # 一起数进去（d 是 json.loads(...read_text(...)) 出来的）。
             #
             # **那条棘轮该盯的是文本，不是数据。**（记进 AUDIT-STATUS 待改）
@@ -14679,7 +14679,7 @@ class TestExitCodesMatchReality(unittest.TestCase):
         names = {t["name"] for t in (manifest.get("tools") or [])}
         # 真正的 CLI 入口：有 `if __name__ == "__main__"` 的
         entry = set()
-        # **只查 zzz_***：udit_* / cleanup_tools / eishu* 是内部自检
+        # **只查 zzz_***：audit_* / cleanup_tools / feishu* 是内部自检
         # 兼维护脚本，本来就不该进「给 agent 看的工具清单」。
         # 第一版查了全部入口，红的那 6 个全是这类 —— **查了不该查的范围**。
         for f in root.glob("zzz_*.py"):
@@ -15128,3 +15128,55 @@ class TestTableDoesNotDropColumns(unittest.TestCase):
         lines = t.render(["角色", "等级"], [])
         self.assertGreaterEqual(len(lines), 1)
         self.assertIn("角色", lines[0])
+
+
+class TestNoControlCharsInSource(unittest.TestCase):
+    """源码里**不许有控制字符**（除了换行和制表）。
+
+    ## 为什么（2026-11-30，我自己的补丁引入的）
+
+    我在几个补丁里写了 `fingerprint` / `audit_*` / `assertIn` 这些词，
+    而**首字母被 JSON 转义吃掉了**：
+
+    ```
+    fingerprint  -> \x0cingerprint      （\f = 换页符）
+    audit_*      -> \x07udit_*          （\a = 响铃）
+    feishu*      -> \x0ceishu*
+    assertIn     -> \x07ssertIn
+    ```
+
+    **一共 5 处**，散在注释和 docstring 里。
+
+    ## 后果比「读起来怪」严重得多
+
+    `str.splitlines()` **会在 `\x0c`（换页符）上也切行** ——
+    而全仓有 **~30 处**用 `splitlines()` **算行号**
+    （`audit_lessons` / `audit_patterns` / `audit_hardcode` …）。
+
+    于是那 4 个换页符让 `test_core.py` 的行号**整体偏了 3 行** ——
+    **审计报出来的「L1234」是错的**，而没人会去核对。
+
+    ## 这条守什么
+
+    扫 `tools/**/*.py`，`\n` 和 `\t` 之外的任何控制字符（0x00~0x1F）都算红。
+    """
+
+    def test_no_control_chars(self):
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        bad = set(range(0x00, 0x20)) - {0x09, 0x0A}      # 留 tab 和 newline
+        found = []
+        for f in sorted(root.rglob("*.py")):
+            if "_legacy" in str(f):
+                continue
+            txt = f.read_text(encoding="utf-8", errors="replace")
+            for i, ch in enumerate(txt):
+                if ord(ch) in bad:
+                    ln = txt[:i].count("\n") + 1
+                    found.append("{}:L{}  {:#04x}".format(
+                        f.relative_to(root), ln, ord(ch)))
+                    break              # 每个文件只报第一处
+        self.assertEqual(
+            found, [],
+            "源码里有控制字符 —— 它们**不会报错**，但会让 "
+            "`splitlines()` 算的行号整体偏掉：\n  " + "\n  ".join(found))
