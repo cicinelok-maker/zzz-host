@@ -100,18 +100,40 @@ def read_stat_gaps(ui) -> list[dict]:
                and cx(it) < 700]
     for a in sorted(anchors, key=cy):
         ay, ax = cy(a), cx(a)
-        # 同一行的数值：y 接近 **且 x 在属性名右边**
-        nums = [(cx(x), t(x)) for x in items
-                if abs(cy(x) - ay) <= 30
-                and cx(x) > ax + 40
-                and NUM.fullmatch(t(x))]
-        nums.sort()
+        # **同一行的数值：先找「最近的一行」，再在那行里取**（BUG-011，2026-11-29）。
+        #
+        # 原来是 `abs(cy(x) - ay) <= 30` —— 而**相邻两行的 y 差只有 ~20px**
+        # （上面那段注释自己写着：「能量自动回复 那一行和上一行的 y 差在 20px 内」）。
+        #
+        # **±30px 的窗口比一行还高** -> 会把**上一行**的数值也收进来 ->
+        # 「当前」和「目标」分别来自两行 -> 进度算出来是错的。
+        #
+        # 现在分两步：
+        #   1 找离锚点最近的那些数值（`near`）
+        #   2 只在 `near ± 6px` 里取 —— 半个行高，跨不到邻行
+        cands = [(cy(x), cx(x), t(x)) for x in items
+                 if cx(x) > ax + 40 and NUM.fullmatch(t(x))]
+        if not cands:
+            continue                      # 这一行没有数值（不是属性行）
+        near = min(abs(y - ay) for y, _, _ in cands)
+        if near > 14:
+            # 最近的数值都在 14px 之外 —— 说明这不是「属性 + 数值」的一行
+            continue
+        nums = sorted((x, tt) for y, x, tt in cands if abs(y - ay) <= near + 6)
         vals = [v for _, v in nums]
         ent = {"属性": t(a)}
         if len(vals) >= 2:
             ent["当前"], ent["目标"] = vals[0], vals[1]
         elif len(vals) == 1:
+            # **只有一个数时不许猜它是哪个**（BUG-012，2026-11-29）。
+            #
+            # 原来 `当前 = vals[0], 目标 = ""` —— 而**下游算进度会把目标当
+            # 已达成**（差 0）。如果漏读的正好是「当前」，那就成了
+            # 「这个属性已经满了」——**和事实相反**。
+            #
+            # 现在：值照存，但**标出来「缺一个」**，让下游知道不能当完整数据。
             ent["当前"], ent["目标"] = vals[0], ""
+            ent["_不完整"] = "只有一个数值，分不清是当前还是目标"
         else:
             continue
         out.append(ent)
@@ -233,9 +255,26 @@ def main() -> int:
     print(f"驱动盘：{discs or '?'}")
 
     out = BASE / "state" / "guide_stats.json"
+    # **一个属性都没读到就别写**（BUG-013，2026-11-29）。
+    #
+    # 原来无条件 `write_json(...)` —— 页面没切过去 / 还在加载 / OCR 空转，
+    # 都会写一个 `{"属性": []}` **把上一次的好数据覆盖掉**。
+    #
+    # 而 `open_tab()` 找到文字点一下就 `return True`，**不验证页面真的切了** ——
+    # 所以「没切过去」是常态，不是意外。
+    if not gaps:
+        print()
+        print("  ✘ **一个属性都没读到** —— 不写盘（会覆盖上一次的好数据）")
+        print("     可能原因：页面没切到「属性&等级」/ 还在加载 / 认错了区域")
+        print(f"     `{out.name}` 保持原样，没有被动过。")
+        return 8                      # 8 = 读不到数据
     out.parent.mkdir(parents=True, exist_ok=True)
     _aw.write_json(out, {"角色": zzz_guide.current_agent(ui),
                                "属性": gaps, "驱动盘": discs})
+    _n_incomplete = sum(1 for g in gaps if g.get("_不完整"))
+    if _n_incomplete:
+        print(f"\n  ⚠ 有 {_n_incomplete} 行只有一个数值（分不清当前/目标）"
+              f"—— 已在 JSON 里标 `_不完整`")
     print(f"\n已写入 {out}")
     return 0
 

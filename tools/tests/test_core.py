@@ -14354,3 +14354,76 @@ class TestWeeklySurvivesBadData(unittest.TestCase):
             w.STORE = orig
             import shutil
             shutil.rmtree(tmp.parent, ignore_errors=True)
+
+
+class TestGuideStatsDoesNotMisread(unittest.TestCase):
+    """`zzz_guide_stats` 读「属性&等级」页时的三条（BUG-011/012/013）。
+
+    ## BUG-011：y 容差比一行还高
+
+    ```python
+    nums = [... if abs(cy(x) - ay) <= 30 ...]        # ±30px
+    ```
+
+    而**相邻两行的 y 差只有 ~20px**（同一文件上面的注释自己写着：
+    「`能量自动回复 1.2 → 2.1` 那一行和上一行的 y 差在 20px 内」）。
+
+    **±30px 的窗口比一行还高** -> 会把**上一行**的数值收进来 ->
+    「当前」和「目标」分别来自两行 -> 进度算出来是错的。
+
+    ## BUG-012：只有一个数时把目标当当前
+
+    ```python
+    ent["当前"], ent["目标"] = vals[0], ""      # 下游算进度 = 差 0 = 已达成
+    ```
+
+    如果漏读的正好是「当前」，那就成了「这个属性已经满了」——**和事实相反**。
+
+    ## BUG-013：读空也写盘
+
+    ```python
+    _aw.write_json(out, {"属性": []})          # 把上一次的好数据覆盖掉
+    ```
+
+    而 `open_tab()` 找到文字点一下就 `return True`，**不验证页面真的切了** ——
+    所以「没切过去」是常态，不是意外。
+    """
+
+    def _src(self):
+        import pathlib
+        return (pathlib.Path(__file__).resolve().parent.parent
+                / "zzz_guide_stats.py").read_text(encoding="utf-8")
+
+    def test_no_thirty_px_window(self):
+        """代码里不许再出现 ±30px 的行内窗口（注释里提到可以）。"""
+        import re
+        bad = []
+        for n, line in enumerate(self._src().splitlines(), 1):
+            if line.strip().startswith("#"):
+                continue
+            if re.search(r"<=\s*30\b", line):
+                bad.append(f"L{n}  {line.strip()[:60]}")
+        self.assertEqual(bad, [],
+                         "又出现 30px 的 y 容差 —— 相邻两行只差 ~20px，"
+                         "窗口比一行还高就会跨行取数：\n  " + "\n  ".join(bad))
+
+    def test_single_value_is_marked_incomplete(self):
+        """只有一个数值时必须标出来，不能让人以为数据是完整的。"""
+        src = self._src()
+        self.assertIn("_不完整", src,
+                      "只有一个数值时没标 `_不完整` —— 下游会把目标当当前")
+
+    def test_empty_read_does_not_write(self):
+        """一个属性都没读到 -> 不写盘 + exit 8。"""
+        import re
+        src = self._src()
+        i = src.find("guide_stats.json")
+        self.assertGreater(i, 0, "找不到写盘点")
+        # **闸在写盘点之后**（out = ... -> if not gaps: return 8 -> write_json）。
+        # 第一版我往前找 30 行，找不到 —— 方向反了。
+        block = "\n".join(src[i:].splitlines()[:28])
+        self.assertRegex(
+            block, r"if not gaps:",
+            "写盘前没有「读空就跳过」的闸 —— 会把上一次的好数据覆盖成空")
+        self.assertIn("return 8", src,
+                      "读空时没返回 8（读不到数据）")
