@@ -15,7 +15,22 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent.parent
 from core.paths import one_dragon_python, one_dragon_env
 
-PY = one_dragon_python()
+_OD_PY = one_dragon_python()
+
+# **没有 OneDragon 就用自己这个 python**（2026-11-29，CI 实测）。
+#
+# `smoke_test` 的活是「工具能 import、参数正确」—— 它跑的是 `--help`
+# 和几个只读模式，**不需要游戏、不需要 OCR**。
+#
+# 原来直接 `PY = one_dragon_python()`，CI runner 上没有 OneDragon ->
+# 空串 -> 下面 `if not PY: exit 2` -> **整个发布链路卡在「冒烟」这一步**。
+#
+# 现在：有 OneDragon 就用它（和真机环境一致），没有就退回 `sys.executable`。
+# **只读冒烟在哪个 python 上都一样**，缺的只是几个第三方包（numpy/Pillow 就有）。
+#
+# ⚠️ 注意：`if not PY: exit 2` 那道守卫**保留**，但只在
+# 「这台机器要跑会起子进程的真机工具」时才拦 —— 见下面 `_REAL_ONLY`。
+PY = _OD_PY or sys.executable
 # **`PY` 可能是空串 —— 要先拦，别等 subprocess 崩**（BUG-047）。
 #
 # `one_dragon_python()` 在三种情况会返回 `""`：
