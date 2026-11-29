@@ -1463,6 +1463,11 @@ class TestDailyFarmLog(unittest.TestCase):
         self._orig = FL.LOG
         self.f = FL.LOG
         self.bak = self.f.read_text(encoding="utf-8") if self.f.exists() else None
+        # **记下 `.corrupt` 原来在不在**（`test_record_survives_bad_file`
+        # 会故意造一个坏文件 -> 触发备份 -> 在 `state/` 里留下 `.corrupt`。
+        # 不记的话**每跑一次测试就多一个**，而它是会误导排查的垃圾。）
+        self._corrupt = self.f.with_name(self.f.name + ".corrupt")
+        self._corrupt_was = self._corrupt.exists()
         self.f.unlink(missing_ok=True)
 
     def tearDown(self):
@@ -1472,6 +1477,12 @@ class TestDailyFarmLog(unittest.TestCase):
         else:
             self.f.unlink(missing_ok=True)
 
+        # **清掉这次测试新造出来的 `.corrupt`**（别在真实 state/ 里留垃圾）。
+        try:
+            if not self._corrupt_was and self._corrupt.exists():
+                self._corrupt.unlink()
+        except Exception:
+            pass
     def test_starts_at_zero(self):
         self.assertEqual(self.zd._farm_count_today(), 0)
 
@@ -1907,12 +1918,40 @@ class TestBatchTargets(unittest.TestCase):
     """
 
     def test_targets_json_is_empty_template(self):
-        """仓库里的 targets.json 必须是空模板。"""
+        """`targets.json` 存在时必须是空模板；不存在就是没有泄漏（都不 skip）。
+
+        ## 原来这条在发布集里必然 skip（BUG-099）
+
+        `targets.json` 是 gitignore 的 —— 发布集里**必然没有**这个文件，
+        于是 `if not p.exists(): skipTest(...)` **每次都跳过**。
+
+        审计实测：按 `publish_github.collect()` 口径跑，skip 从 3 涨到 6，
+        而 `run_tests` 照样 `exit 0` —— **最该守的那道守卫从没跑过**。
+
+        ## 现在
+
+        · 文件**不存在** -> **通过**（没有可泄漏的东西）
+        · 文件**存在**   -> `agents` 必须是 `[]`
+
+        两种情况都**真的检查**。
+        """
         import json
         import pathlib
         p = pathlib.Path(__file__).resolve().parent.parent.parent / "targets.json"
+        # **不在集合里不是「跳过」，是「没有泄漏」**（BUG-099，2026-11-29）。
+        #
+        # 原来这里 `skipTest` —— 而 `targets.json` 是 gitignore 的，
+        # 所以**发布集里这个文件必然不存在**，这条守卫**从来没真跑过**。
+        # 审计实测：按 `publish_github.collect()` 口径跑，skip 从 3 涨到 6，
+        # 而 `run_tests` 照样 `exit 0`。
+        #
+        # 现在的语义：
+        #   · 文件不存在 -> **通过**（没有可泄漏的东西）
+        #   · 文件存在   -> `agents` 必须是空列表
+        #
+        # 两种情况都**真的检查**，没有 skip。
         if not p.exists():
-            self.skipTest("targets.json 不在当前集合里")
+            return          # 没有文件 = 没有泄漏，通过
         d = json.loads(p.read_text(encoding="utf-8"))
         self.assertEqual(d.get("agents"), [],
                          f"targets.json 里的 agents 不是空的：{d.get('agents')} "
