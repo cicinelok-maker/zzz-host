@@ -99,9 +99,9 @@
 | `disc_potential.py` | 136 | 彻底修正 disc_potential：命中率要用「解锁后」的词条构成。 |
 | `disc_stats.py` | 220 | 词条数值表 + roll 反推 + 百分比归名 |
 | `disc_stoploss.py` | 121 | 升级节点止损：每个 Lv3/6/9/12/15 判断该不该继续。 |
-| `farm_cmd.py` | 97 | 副本名 → od_material_farm 参数：**唯一的实现，给多个工具共用**。 |
+| `farm_cmd.py` | 105 | 副本名 → od_material_farm 参数：**唯一的实现，给多个工具共用**。 |
 | `farm_gap.py` | 201 | 刷本按缺口：根据当前状态算「今天该刷哪个本、刷几次」。 |
-| `farm_log.py` | 131 | 刷本日志 `state/farm_log.json` 的**唯一读写入口**（RT-08）。 |
+| `farm_log.py` | 155 | 刷本日志 `state/farm_log.json` 的**唯一读写入口**（RT-08）。 |
 | `fingerprint.py` | 223 | 指纹采集 |
 | `flows.py` | 113 | 通用流程 |
 | `focus.py` | 122 | 窗口焦点保护。 |
@@ -123,7 +123,7 @@
 | `state.py` | 333 | 读取角色状态的唯一入口（读不到时给清晰提示）。 |
 | `table.py` | 84 | 按**显示宽度**对齐的中文表格小工具（BUG-155）。 |
 | `tune_plan.py` | 151 | 修 tune_plan：定向调律的母盘成本是 6，不是 1。 |
-| `ui.py` | 212 | UI 封装（click/key/find/text） |
+| `ui.py` | 233 | UI 封装（click/key/find/text） |
 | `vision.py` | 415 | 截图 + OCR（PPOCRv6） |
 | `vocab.py` | 115 | 属性词表 + stat_name_of |
 | `weekly.py` | 115 | 周本 / 免费次数的电量模型。 |

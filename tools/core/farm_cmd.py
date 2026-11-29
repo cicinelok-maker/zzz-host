@@ -34,7 +34,8 @@ TRAININGS = ("代理人晋升", "代理人技能", "音擎改装", "基础材料
 
 
 def farm_cmd(dungeon: str, times: int, run: bool = True,
-             python: str | None = None, mission: str = "") -> list[str]:
+             python: str | None = None, mission: str = "",
+             again: bool = False) -> list[str]:
     """副本名 → od_material_farm 的完整命令行。
 
     `run=False` 时不带 `--run`（只出计划）。
@@ -94,4 +95,11 @@ def farm_cmd(dungeon: str, times: int, run: bool = True,
     cmd += ["--times", str(max(1, int(times)))]
     if run:
         cmd.append("--run")
+        # **`--again` 必须跟着 `--run` 一起传**（2026-11-29）。
+        #
+        # 闸门在 `od_material_farm` 里（额度闸门，防同一天重复烧电）。
+        # 调用方明确要「今天再刷」时，必须把这句话**传下去** ——
+        # 否则闸门照样拦，而调用方以为刷了。
+        if again:
+            cmd.append("--again")
     return cmd

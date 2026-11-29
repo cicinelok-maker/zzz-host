@@ -12509,3 +12509,52 @@ class TestGapReturnsToWorld(unittest.TestCase):
                  if isinstance(c.func, ast.Attribute) and c.func.attr == "stop"]
         self.assertTrue(stops,
                         "_leave_to_world() 里没调 `.stop()` —— 单实例锁会留着")
+
+class TestQuotaCountsOnlyRealFarms(unittest.TestCase):
+    """额度闸门只能数**真的刷成**的，不能数被拦下的（2026-11-29 实测）。
+
+    ## 病
+
+    ```python
+    def count_today() -> int:
+        return sum(1 for r in read() if r.get("date") == _today())   # 没看 ok
+    ```
+
+    `ok=False` 的记录包括：**被闸门自己拦下的**、**计划里但跳过的**
+    （「专业挑战室缺子副本名」）、**刷失败的**。把它们都算成「刷过」，就变成：
+
+        拦一次 -> 记一条 ok=False -> 下次数得更多 -> 拦得更狠 -> ...
+
+    **额度被自己的记录吃光，一次都没真刷。**
+
+    实测：今天 7 条记录里只有 **1 条 `ok=True`**，闸门却说「已经刷过 5 次」，
+    于是 `zzz_gap --run` 整个被挡掉，`--then-build` 那一步也白跑。
+
+    ## 现在
+
+    只数 `ok=True`；老记录没有 `ok` 字段按 `True` 算
+    （保守：宁可当它刷过，也不能当没刷过而重复烧电）。
+
+    ## 这条测试怎么验
+
+    拿**真实日志**：算出「今天 `ok=True` 的条数」，和 `count_today()` 比。
+    今天没有 `ok=False` 记录时**跳过** —— 没东西可验。
+    """
+
+    def test_ignores_failed_records(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import farm_log as fl
+        try:
+            recs = fl.read()
+        except Exception as e:
+            self.skipTest(f"日志读不了：{e}")
+        today = [r for r in recs if r.get("date") == fl._today()]
+        if not any(r.get("ok") is False for r in today):
+            self.skipTest("今天没有 ok=False 的记录，没法验证过滤")
+        want = sum(1 for r in today if r.get("ok", True))
+        self.assertEqual(fl.count_today(), want,
+                         f"count_today() 把 ok=False 也算进去了："
+                         f"今天共 {len(today)} 条、其中真刷成 {want} 条，"
+                         f"而它报 {fl.count_today()}")

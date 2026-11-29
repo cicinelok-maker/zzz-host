@@ -497,7 +497,8 @@ def _plan_inner(ui, agent: str) -> dict:
     }
 
 
-def do_farm(rows: list[dict], max_elec: int = 240, run_it: bool = False) -> int:
+def do_farm(rows: list[dict], max_elec: int = 240, run_it: bool = False,
+            again: bool = False) -> int:
     """按「次数」刷本，**刷够就停，不刷到没电**。
 
     rows 来自 `plan()` 的「行」：每行有 {材料, 副本, 次数, 电量, 周本}。
@@ -582,7 +583,8 @@ def do_farm(rows: list[dict], max_elec: int = 240, run_it: bool = False) -> int:
         from core.farm_cmd import farm_cmd
         try:
             cmd = farm_cmd(d, runs, run=True, python=sys.executable,
-                           mission=t.get("mission") or "")
+                           mission=t.get("mission") or "",
+                           again=again)
         except ValueError as e:
             # **子副本名缺失时别让整个工具崩**。
             #
@@ -639,6 +641,8 @@ def main() -> int:
     ap.add_argument("--max-elec", type=int, default=240,
                     help="本轮电量上限，默认 240（一次满电）。"
                          "超出自动截断次数，剩下的留给下一轮")
+    ap.add_argument("--again", action="store_true",
+                    help="今天已经刷过也再刷（默认会拦）。透传给 `od_material_farm`")
     ap.add_argument("--then-build", action="store_true",
                     help="刷完之后**接着把材料花掉**（调 `zzz_daily --run --skip farm`）。"
                          "不加就只刷不用 —— 材料躺在仓库里")
@@ -698,7 +702,8 @@ def main() -> int:
         print(f"     缺了它会拒绝拼命令（而不是拼个残缺命令去刷错本）。")
         print(f"     补法：在 `tools/dungeon_data.json` 里加一张"
               f"「材料 → 具体挑战」的对照表。")
-    rc = do_farm(d["行"], max_elec=args.max_elec, run_it=args.run)
+    rc = do_farm(d["行"], max_elec=args.max_elec, run_it=args.run,
+                 again=getattr(args, "again", False))
 
     # **刷完要把材料花掉，不然链条断在中间**（2026-11-29）。
     #

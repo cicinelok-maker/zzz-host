@@ -931,6 +931,9 @@
      "flag": "--max-elec"
     },
     {
+     "flag": "--again"
+    },
+    {
      "flag": "--then-build"
     }
    ],

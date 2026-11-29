@@ -135,6 +135,27 @@ class Ui:
             self.inp.mouse_mode()
         except Exception:
             pass
+        # **把单实例锁放掉**（2026-11-29 实测）。
+        #
+        # 原来 `stop()` 只还原输入模式，锁要等进程退出时
+        # `acquire_singleton` 注册的 `atexit` 才放。
+        #
+        # 后果：`zzz_gap` 读完缺口、刷完本，**在同一进程里** spawn
+        # `zzz_daily` —— 子进程看到锁还在，直接拒绝：
+        #
+        #     同一时刻只能有一个工具驱动游戏。
+        #
+        # 而父进程此刻**已经不需要**驱动游戏了（它只是要启动子进程）。
+        #
+        # 所以 `stop()` 就该放锁 —— 它的语义本来就是「我用完了」。
+        # `release` 是幂等的（`atexit` 再调一次也没事）。
+        try:
+            _rel = getattr(self, "_singleton", None)
+            if _rel is not None:
+                _rel()
+                self._singleton = None
+        except Exception:
+            pass
 
     # ---------- 点击 ----------
     def click_text(self, keyword: str, region: Region, *, exact: bool = False,

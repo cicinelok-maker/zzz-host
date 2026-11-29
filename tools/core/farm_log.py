@@ -89,8 +89,32 @@ def read() -> list[dict]:
 
 
 def count_today() -> int:
-    """今天刷了几次。**读不了要抛，不要返回 0。**"""
-    return sum(1 for r in read() if r.get("date") == _today())
+    """今天**真的刷成**了几次。读不了要抛，不要返回 0。
+
+    ## 原来没看 `ok` —— 这个 bug 会自我强化（2026-11-29 实测）
+
+    ```python
+    return sum(1 for r in read() if r.get("date") == _today())   # 没看 ok
+    ```
+
+    `ok=False` 的记录包括：**被闸门自己拦下的**、**计划里但跳过的**
+    （比如「专业挑战室缺子副本名」）、**刷失败的**。
+    把它们都算成「刷过」，就变成：
+
+        拦一次 -> 记一条 ok=False -> 下次数得更多 -> 拦得更狠 -> ...
+
+    **额度被自己的记录吃光，一次都没真刷。**
+
+    实测：今天 7 条记录里只有 **1 条 `ok=True`**，闸门却说「已经刷过 5 次」，
+    于是 `zzz_gap --run` 整个被挡掉，`--then-build` 那一步也白跑。
+
+    ## 现在
+
+    只数 `ok=True`。老记录没有 `ok` 字段的按 **`True`** 算
+    （保守：宁可当它刷过，也不能当成没刷过而重复烧电）。
+    """
+    return sum(1 for r in read()
+               if r.get("date") == _today() and r.get("ok", True))
 
 
 def count_today_safe() -> tuple[int, str]:
