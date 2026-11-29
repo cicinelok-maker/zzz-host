@@ -14655,3 +14655,128 @@ class TestExitCodesMatchReality(unittest.TestCase):
             missing, [],
             "这些入口不在 `tools.json` 里 —— 忘了跑 `python tools/gen_manifest.py`：\n  "
             + "\n  ".join(missing))
+
+
+class TestLoadRosterTellsUnknownFromEmpty(unittest.TestCase):
+    """`load_roster()` 必须**分得开「没扫过」和「账号空」**（BUG-083 / 084）。
+
+    ## 病
+
+    ```python
+    if not p.exists():
+        return []              # 083：「没扫过」和「账号空」长得一样
+    ...
+    v = d.get("agents") or d.get("角色")    # 084：d 是 list 就 AttributeError
+    ```
+
+    083 让 `zzz_uid` 把**所有** API 角色都报成「roster 里没有」，
+    看着像「扫描漏了一半角色」，实际是**根本没扫过**。
+
+    084 的 `except` 只包住了 `json.loads`，**没包住 `.get()`** ——
+    文件里是 `[1,2,3]` 就 traceback。
+
+    ## 现在的语义
+
+    | 情况 | 返回 |
+    |---|---|
+    | 文件不存在 / 坏了 / 顶层不是对象 | `None`（**不知道**） |
+    | `{"agents": []}` | `[]`（**真空名单**） |
+    | `{"佩洛伊斯": 1}`（旧格式） | `["佩洛伊斯"]` |
+    """
+
+    def _with(self, payload):
+        import pathlib
+        import sys
+        import tempfile
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import zzz_uid
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="roster_"))
+        if payload is not None:
+            (tmp / "agent_roster.json").write_text(payload, encoding="utf-8")
+        return zzz_uid, tmp
+
+    def test_unknown_cases_return_none(self):
+        for label, payload in (
+            ("文件不存在", None),
+            ("坏 JSON", "{半截"),
+            ("顶层是 list", "[1,2,3]"),
+            ("顶层是字符串", '"abc"'),
+        ):
+            m, tmp = self._with(payload)
+            orig = m.STATE
+            try:
+                m.STATE = tmp
+                self.assertIsNone(m.load_roster(),
+                                  f"{label} 应该返回 None（不知道），不能当空名单")
+            finally:
+                m.STATE = orig
+                import shutil
+                shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_empty_roster_is_empty_list(self):
+        """`{"agents": []}` 是**真空名单**，不是「不知道」。
+
+        修这个时我发现旧写法 `d.get("agents") or d.get("角色")` 有坑：
+        **`[]` 是 falsy**，会掉到后面「顶层键当名字」，把 `"agents"` 当成角色名。
+        """
+        m, tmp = self._with('{"agents": []}')
+        orig = m.STATE
+        try:
+            m.STATE = tmp
+            self.assertEqual(m.load_roster(), [],
+                             "空名单应该返回 []，不能掉到「顶层键当名字」")
+        finally:
+            m.STATE = orig
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_old_format_uses_top_level_keys(self):
+        m, tmp = self._with('{"佩洛伊斯": 1, "丽娜": 2}')
+        orig = m.STATE
+        try:
+            m.STATE = tmp
+            got = m.load_roster()
+            self.assertEqual(sorted(got or []), ["丽娜", "佩洛伊斯"],
+                             "旧格式（顶层键当角色名）的兜底丢了")
+        finally:
+            m.STATE = orig
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_caller_reports_unscanned(self):
+        """调用方见到 `None` 要说「核对不了」，不能说「都缺」。"""
+        import pathlib
+        src = _code((pathlib.Path(__file__).resolve().parent.parent
+                     / "zzz_uid.py").read_text(encoding="utf-8"))
+        self.assertIn("roster is None", src,
+                      "调用方没区分 None —— 会把「没扫过」报成「扫描漏角色」")
+
+
+class TestJsonOutputIsPure(unittest.TestCase):
+    """`--json` 的 stdout 只能是 JSON（BUG-114）。
+
+    ## 病
+
+    `zzz_status.py` 原来是：
+
+    ```python
+    print(json.dumps(_data))     # stdout 的 JSON
+    print()                      # 空行
+    print(log.summary())         # **又一段人类文本**
+    ```
+
+    -> `--json` 的 stdout 是「JSON + 空行 + 摘要」，`json.loads(stdout)` 会炸。
+
+    和 BUG-081（`zzz_gap`）、BUG-005（`zzz_guide`）同一个契约违反。
+    """
+
+    def test_summary_comes_before_json(self):
+        import pathlib
+        src = _code((pathlib.Path(__file__).resolve().parent.parent
+                     / "zzz_status.py").read_text(encoding="utf-8"))
+        i_json = src.find("json.dumps(_data")
+        i_sum = src.find("log.summary()")
+        self.assertGreater(i_json, 0, "找不到 json.dumps(_data)")
+        self.assertGreater(i_sum, 0, "找不到 log.summary()")
+        self.assertLess(i_sum, i_json,
+                        "`log.summary()` 在 JSON **之后** —— stdout 不是纯 JSON")

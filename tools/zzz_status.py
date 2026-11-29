@@ -429,10 +429,22 @@ def main() -> int:
     except Exception as _e:
         print(f"  （更新 agent_elements.json 失败：{_e}）")
     # **stdout 只留 JSON**（人类文本已经在 stderr 上了）
-    sys.stdout = _real_stdout
-    print(json.dumps(_data, ensure_ascii=False))
+    # **`log.summary()` 要在 JSON 之前打**（BUG-114，2026-11-29）。
+    #
+    # 原来是：
+    #   print(json.dumps(_data))     # stdout 的 JSON
+    #   print()                      # 空行
+    #   print(log.summary())         # **又一段人类文本**
+    #
+    # 于是 `--json` 的 stdout 是「JSON + 空行 + 摘要」——
+    # 任何 `json.loads(stdout)` 都会炸。和 BUG-081（zzz_gap）/ BUG-005 同一个契约违反。
+    #
+    # 摘要挪到 JSON 前面（它本来就在 stdout，只是位置错了）；
+    # JSON 必须是**最后**、**唯一**那段结构化输出。
     print()
     print(log.summary())
+    sys.stdout = _real_stdout
+    print(json.dumps(_data, ensure_ascii=False))
     # 兜底恢复 —— 没走写盘分支时 stdout 还指着 stderr
     if args.json and sys.stdout is not _real_stdout:
         sys.stdout = _real_stdout

@@ -71,22 +71,51 @@ def fetch(uid: str, timeout: int = 40) -> dict:
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
 
-def load_roster() -> list[str]:
+def load_roster():
+    """读 `state/agent_roster.json`。**三种情况要分得开**（BUG-083 / 084，2026-11-29）。
+
+    | 情况 | 返回 | 为什么 |
+    |---|---|---|
+    | 文件**不存在** | `None` | 「没扫过账号」—— 不是「账号上一个角色都没有」 |
+    | 文件坏了 / 结构不对 | `None` | 同上，**不能当空名单** |
+    | 正常 | `list[str]` | 可能是空列表（真没有角色） |
+
+    ## 原来两个毛病
+
+    **083**：`p.exists()` 不成立时 `return []` —— 于是「没扫过」和「账号空」
+    长得一样，`zzz_uid` 会把**所有** API 角色都报成「roster 里没有」。
+
+    **084**：`d.get("agents")` —— `d` 是 list / str 直接 `AttributeError`，
+    而 `except` 只包住了 `json.loads`，**没包住 `.get()`**。
+    """
     p = STATE / "agent_roster.json"
     if not p.exists():
-        return []
+        return None                    # 「没扫过」，不是「空名单」
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
-        return []
-    v = d.get("agents") or d.get("角色")
+        return None                    # 坏文件也不能当空名单
+    if not isinstance(d, dict):
+        return None                    # 顶层不是对象 -> 不知道
+    # **不能用 or**：d.get("agents") 是 [] 时它 falsy，
+    # 会掉到 d.get("角色")，再掉到「顶层键当名字」——
+    # 实测 {"agents": []} 会返回 ["agents"]（把一个键名当角色）。
+    if "agents" in d:
+        v = d["agents"]
+    elif "角色" in d:
+        v = d["角色"]
+    else:
+        v = None
     if isinstance(v, list):
-        return [str(x) for x in v]
+        return [str(x) for x in v if str(x).strip()]
     if isinstance(v, dict):
         return [str(x) for x in v.keys()]
-    return [str(x) for x in d.keys() if not str(x).startswith("_")]
-
-
+    # **旧格式：顶层键就是角色名**（别把这条兜底弄丢了 ——
+    # 我第一版重写时砍掉了，会让老格式的 roster 全变成「没扫过」）
+    names = [str(x) for x in d.keys() if not str(x).startswith("_")]
+    if names:
+        return names
+    return None
 def main() -> int:
     ap = _Parser(description="用 UID API 交叉核对角色库")
     ap.add_argument("uid", help="游戏 UID")
@@ -95,6 +124,16 @@ def main() -> int:
     args = ap.parse_args()
 
     roster = load_roster()
+    # **`None` = 没扫过，不是空名单**（BUG-083，2026-11-29）。
+    #
+    # 原来「文件不存在」返回 `[]` —— 于是下面每一行都会打
+    # 「⚠ API 有，但 roster 里没有」，看着像「扫描漏了一半角色」，
+    # 实际是**根本没扫过**。
+    if roster is None:
+        print("  ⚠ 没有可用的 `state/agent_roster.json` —— **核对不了**")
+        print("     先跑：python tools/zzz_who.py --scan")
+        print("     （这不是「roster 里一个角色都没有」，是**没扫过**。）")
+        return 8
     print(f"agent_roster.json：{len(roster)} 个角色")
 
     d = fetch(args.uid)

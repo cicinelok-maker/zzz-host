@@ -3241,3 +3241,87 @@ cleanup_tools   feishu      feishu_img
 
 **P2 进度：30 / 63。**
 
+## P2 第十三批：`zzz_uid` 的两种「不知道」+ `zzz_status` 的 JSON 纯度
+
+## BUG-083 「没扫过」和「账号空」混为一谈 —— **修了**
+
+```python
+if not p.exists():
+    return []              # 083
+```
+
+于是 `zzz_uid` 会把**所有** API 角色都报成「roster 里没有」——
+看着像「扫描漏了一半角色」，**实际是根本没扫过**。
+
+**修法**：`load_roster()` 三种情况分开：
+
+| 情况 | 返回 |
+|---|---|
+| 文件不存在 / 坏了 / 顶层不是对象 | **`None`**（不知道） |
+| `{"agents": []}` | `[]`（真空名单） |
+| `{"佩洛伊斯": 1}`（旧格式） | `["佩洛伊斯"]` |
+
+调用方见到 `None` 就明说「**核对不了**，先跑 `zzz_who --scan`」+ **exit 8**。
+
+## BUG-084 不校验结构，`.get()` 在 `except` 外面 —— **修了**
+
+```python
+try:
+    d = json.loads(...)
+except Exception:
+    return []          # <- 只包住 json.loads
+v = d.get("agents")    # <- d 是 list 就 AttributeError
+```
+
+**修法**：`isinstance(d, dict)` 守卫。
+
+## 修的时候我自己又造了两个 bug，都被测试抓到了
+
+**① 把旧的兜底砍掉了。**
+
+原版有 `return [str(x) for x in d.keys() if not startswith("_")]` ——
+`d` 没有 `agents`/`角色` 键时**把顶层键当角色名**。我重写时砍了它，
+**老格式的 roster 会全变成「没扫过」**。
+
+写测试时发现，加回去了。
+
+**② `d.get("agents") or d.get("角色")` 吞掉空列表。**
+
+```python
+{"agents": []}   -> load_roster() -> ['agents']      # 把一个键名当角色！
+```
+
+**`[]` 是 falsy** —— `or` 掉到后面「顶层键当名字」，`"agents"` 成了角色名。
+
+改成 `if "agents" in d:` 先判**键在不在**，再取值。
+
+**这两个都是测试写出来之后当场抓到的** —— 不是事后。**行为测试的价值就在这。**
+
+## BUG-114 `zzz_status --json` 后面还有两行文本 —— **修了**
+
+```python
+print(json.dumps(_data))     # stdout 的 JSON
+print()                      # 空行
+print(log.summary())         # **又一段人类文本**
+```
+
+-> `--json` 的 stdout 是「JSON + 空行 + 摘要」，`json.loads(stdout)` 会炸。
+
+**修法**：把 `print()` + `log.summary()` **挪到 JSON 之前** —— JSON 必须是
+**最后、唯一**那段结构化输出。
+
+（和 BUG-081 / BUG-005 同一个契约违反：`tools.json` 里 `json_output: true`，
+实际 stdout 不纯。）
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-083** | **修了**（`None` vs `[]` vs 旧格式，三种分开） |
+| **BUG-084** | **修了**（`isinstance` 守卫） |
+| **BUG-114** | **修了**（摘要挪到 JSON 之前） |
+
+测试 633 -> **638**。
+
+**P2 进度：33 / 63。**
+
