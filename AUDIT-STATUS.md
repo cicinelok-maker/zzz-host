@@ -2477,3 +2477,87 @@ def test_dedup_semantics(self):
 
 **P2 进度：12 / 63。**
 
+## P2 第四批：把「碰游戏」的测试挪出 `run_tests`（BUG-105）
+
+### 病
+
+`test_window_rect_matches_find_window` 在 `test_core.py` 里，它**真的**去
+`live.find_window()`：
+
+```python
+w = live.find_window()
+if not w:
+    self.skipTest("游戏没开")     # <- 跳过也算绿
+```
+
+于是**两种结果都进 `✔ 全部通过`**：
+
+· 游戏开着 -> 读真窗口，比一次矩形
+· 游戏没开 -> **skip**
+
+> **一条「跳过也算绿」的测试，在 CI / 干净机器上等于不存在。**
+
+### 修法：挪到 `tools/tests/test_live.py`
+
+那个文件开头的 docstring 写清了：
+
+· 为什么单独放（`run_tests` 的契约是「不碰游戏」）
+· 怎么跑（`python -m unittest tools.tests.test_live -v`，**要游戏开着**）
+· 谁保证它没被搬回去（下面那条守卫）
+
+### 修的时候我踩了两次
+
+**第一次：减缩进的变换把文件搞乱了。**
+
+从 `test_core.py` 里摘出来的是一段 **class 内方法**（缩进 8）。
+我想降到模块级，用了个 `.replace("        import sys\n", "    import sys\n", 1)`
+—— 结果 `def` 掉到 0 缩进、`import sys` 又减过头，`compile` 直接报错。
+
+**最后是整份重写 `test_live.py`** 才干净。
+
+**第二次：守卫抓到自己。**
+
+新加的 `TestUnitTestsDoNotTouchTheGame` 用**正则**扫 `test_core.py`，
+找 `live.find_window(` / `Vision()` / `Input()`。
+
+而它**自己的正则里就写着这些字** —— 立刻抓到自己。
+（同一个坑：发布前的隐私检查要拆 `"ci" + "cin"`。）
+
+改成「跳过自己这个类的行范围」—— **还是红**，这次抓到的是
+**另一个测试里的字符串字面量**：
+
+```python
+i_vis = src.find("Vision(), Input()")     # 那不是调用，是别人在搜源码里的这段字
+```
+
+**正则分不清「调用」和「提到」。**
+
+### 最后：用 AST
+
+```python
+for node in ast.walk(tree):
+    if not isinstance(node, ast.Call):        # <- 只认真正的调用
+        continue
+    ...
+```
+
+**字符串字面量永远不会是 `Call` 节点。** 这一版既没误报、也没漏报。
+
+### 变异验证
+
+```
+往 test_core.py 里塞一个 class，里面 `live.find_window()`
+  -> run_tests exit=1  ✔ 红了（守卫有效）
+已还原
+```
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-105** | **修了**（挪到 `test_live.py` + AST 守卫 + 变异验证） |
+
+测试 610 -> **611**。
+
+**P2 进度：13 / 63。**
+

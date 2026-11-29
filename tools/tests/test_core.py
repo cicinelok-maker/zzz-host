@@ -5934,27 +5934,6 @@ class TestInputOriginRefresh(unittest.TestCase):
             return
         self.fail("找不到 _guard")
 
-    def test_window_rect_matches_find_window(self):
-        """**不变量**：`window_rect(hwnd)` 必须和 `find_window()` 对齐。
-
-        这条是回归防线 —— 谁把 `window_rect` 改成 `GetWindowRect`
-        （看着更自然），这里会红。
-        """
-        import sys
-        import pathlib
-        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-        import live
-
-        w = live.find_window()
-        if not w:
-            self.skipTest("游戏没开")
-        r = live.window_rect(w["hwnd"])
-        self.assertIsNotNone(r, "window_rect 拿不到窗口矩形")
-        self.assertEqual((r["x"], r["y"], r["w"], r["h"]),
-                         (w["x"], w["y"], w["w"], w["h"]),
-                         "window_rect 和 find_window 不一致 —— "
-                         "多半是用了 GetWindowRect（含边框）而不是客户区")
-
     def test_window_rect_uses_client_area(self):
         """源码层面也要对：不能出现 `GetWindowRect`。"""
         import pathlib
@@ -13959,3 +13938,92 @@ class TestGuideToolsDoNotSkipRows(unittest.TestCase):
         self.assertNotIn("read_detail", calls,
                          "main 还在调 read_detail（只读一屏）—— "
                          "同一角色会比 zzz_gap 少几节")
+
+
+class TestUnitTestsDoNotTouchTheGame(unittest.TestCase):
+    """`run_tests` 跑的测试**一行都不许碰游戏**（BUG-105）。
+
+    ## 病
+
+    `test_window_rect_matches_find_window` 原来在 `test_core.py` 里，
+    它**真的**去 `live.find_window()`：
+
+    ```python
+    w = live.find_window()
+    if not w:
+        self.skipTest("游戏没开")     # <- 跳过也算绿
+    ```
+
+    于是**两种结果都进 `✔ 全部通过`**：
+    · 游戏开着 -> 读真窗口，比一次矩形
+    · 游戏没开 -> skip
+
+    **一条「跳过也算绿」的测试，在 CI / 干净机器上等于不存在。**
+
+    ## 现在
+
+    · 那条挪到了 `tools/tests/test_live.py`（手动跑，要游戏）
+    · 这条守：**`test_core.py` 里不许出现 `live.find_window()` / `Vision()`
+      / `Input()` 这类真去碰游戏的调用**
+    """
+
+    def test_no_game_calls_in_unit_tests(self):
+        """用 **AST** 找真正的调用，不扫字符串。
+
+        ## 为什么不用正则
+
+        第一版是正则扫行 —— 立刻红了，但抓到的是**另一个测试里的字符串字面量**：
+
+            i_vis = src.find("Vision(), Input()")
+
+        那不是调用，是**别人在搜源码里的这段字**。
+        （同一个坑：发布前的隐私检查要拆 `"ci" + "cin"`；
+        我自己的写盘探针也把 `_cur` 设错过。）
+
+        **正则分不清「调用」和「提到」。AST 分得清** ——
+        字符串字面量永远不会是 `Call` 节点。
+
+        ## 这条查什么
+
+        `test_core.py` 的 AST 里，不许出现这些 **Call**：
+        · `live.find_window(...)`
+        · `Vision()`
+        · `Input()`
+
+        需要游戏的测试请放 `tools/tests/test_live.py`。
+        """
+        import ast
+        import pathlib
+        f = pathlib.Path(__file__).resolve()
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+
+        # 自己这个类的行范围（跳过自己 —— 方法名里就有那些字）
+        me = None
+        for node in tree.body:
+            if (isinstance(node, ast.ClassDef)
+                    and node.name == "TestUnitTestsDoNotTouchTheGame"):
+                me = node
+                break
+
+        def inside_me(n):
+            return me is not None and me.lineno <= n.lineno <= (me.end_lineno or 0)
+
+        bad = []
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or inside_me(node):
+                continue
+            fn = node.func
+            label = None
+            if (isinstance(fn, ast.Attribute) and fn.attr == "find_window"
+                    and isinstance(fn.value, ast.Name) and fn.value.id == "live"):
+                label = "live.find_window()"
+            elif isinstance(fn, ast.Name) and fn.id in ("Vision", "Input"):
+                label = "{}()".format(fn.id)
+            if label:
+                bad.append("L{}  {}".format(node.lineno, label))   # label 自带括号
+
+        self.assertEqual(
+            bad, [],
+            "单元测试里出现了**真碰游戏**的调用 —— 干净机器上会 skip，"
+            "而 skip 也算绿：\n  " + "\n  ".join(bad)
+            + "\n  需要游戏的测试请放 tools/tests/test_live.py")
