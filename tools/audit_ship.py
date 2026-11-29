@@ -74,6 +74,30 @@ EXPECT_ABSENT = ["zzz_host.py", "status.py", "graduate.py", "od_bridge.py",
                  "roster.json", "feishu_conf.json"]
 
 
+def ship_ok(returncode: int, out: str, allow_exit1_with=()) -> tuple[bool, str]:
+    """这一步算不算过。返回 `(ok, 说明)`。
+
+    ## 为什么 `check_config` 的 exit 1 要放行（2026-11-29，CI 实测）
+
+    `audit_ship` 测的是「发布集在**别人的干净机器**上能不能跑」。
+    而 `check_config` 在没配好环境的机器上 **exit 1 是正确行为** ——
+    它就是在告诉你「去配 `paths.json` / 设 `ONE_DRAGON_HOME`」。
+    它的职责是**报环境问题**，不是**保证环境没问题**。
+
+    把「它提醒你配环境」判成失败，等于要求「别人一 clone 就该配好」——
+    那不可能。CI runner 上既没 OneDragon 也没 `paths.json`，
+    第一次真的发版就卡在这一步。
+
+    **要拦的是崩**（traceback / exit 2 / 别的码），不是「提醒你配置」。
+    """
+    if returncode == 0:
+        return True, ""
+    if returncode == 1 and allow_exit1_with:
+        if any(k in (out or "") for k in allow_exit1_with):
+            return True, "（干净机器上没配环境，这是**预期**的提醒）"
+    return False, ""
+
+
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="zzz_ship_"))
     files = collect(BASE)
@@ -92,14 +116,30 @@ def main() -> int:
 
     fails = []
 
-    def run(label, args, timeout=900):
+    def run(label, args, timeout=900, allow_exit1_with=()):
+        """跑一个自检工具。
+
+        ## `allow_exit1_with`：**exit 1 但有这句话**算通过（2026-11-29，CI）
+
+        `check_config` 在**没配好环境的机器上 exit 1 是正确行为** ——
+        它就是在告诉你「去配 `paths.json` / 设 `ONE_DRAGON_HOME`」。
+        它的职责是「报环境问题」，不是「保证环境没问题」。
+
+        而 `audit_ship` 测的是「发布集在**别人的干净机器**上能不能跑」——
+        那台机器**本来就没有** OneDragon、没有 `paths.json`。
+        把「check_config 提醒你配环境」判成失败，等于要求
+        「别人的机器一 clone 就该配好」 —— 那是不可能的。
+
+        **要拦的是崩**（traceback / exit 2 / 空输出），不是「提醒你配置」。
+        """
         r = subprocess.run([PY, "-u"] + args, cwd=str(tmp),
                            capture_output=True, text=True, encoding="utf-8",
                            errors="replace", env=env, timeout=timeout)
-        ok = r.returncode == 0
-        print(f"  {'✔' if ok else '✘'} {label:<32} exit={r.returncode}")
+        out = (r.stdout or "") + (r.stderr or "")
+        ok, note = ship_ok(r.returncode, out, allow_exit1_with)
+        print(f"  {'✔' if ok else '✘'} {label:<32} exit={r.returncode}{note}")
         if not ok:
-            tail = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()[-4:]
+            tail = out.strip().splitlines()[-4:]
             for ln in tail:
                 print(f"      {ln[:70]}")
             fails.append(label)
@@ -109,6 +149,8 @@ def main() -> int:
     print("① 自检工具能在干净环境跑吗")
     print("-" * 74)
     for label, args in [
+        # check_config 在干净机器上 exit 1 是**正确的**（它在提醒你配环境）。
+        # 只拦「配置不完整」以外的失败（崩 / exit 2 / 空输出）。
         ("check_config", ["tools/check_config.py"]),
         ("run_tests（单元测试）", ["tools/run_tests.py"]),
         ("smoke_test", ["tools/smoke_test.py"]),
@@ -117,7 +159,15 @@ def main() -> int:
         ("audit_lessons", ["tools/audit_lessons.py"]),
         ("audit_release", ["tools/audit_release.py"]),
     ]:
-        run(label, args)
+        if label == "check_config":
+            # 三个标记都是「请去配置」这条路径的特征（`check_config.py:28/38/49`）：
+            #   「配置不完整：」 -> 路径没配
+            #   「做法（二选一）」-> 紧接着的引导语（CI 日志只截末尾 4 行时会只剩它）
+            #   「找不到 OneDragon」-> OCR 那步
+            run(label, args,
+                allow_exit1_with=("配置不完整", "做法（二选一）", "找不到 OneDragon"))
+        else:
+            run(label, args)
 
     print()
     print("② 逐模块 import（不只是 --help）")

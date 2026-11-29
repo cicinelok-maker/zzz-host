@@ -12986,3 +12986,52 @@ class TestVgamepadIsLazy(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom) and node.module:
                 self.assertNotEqual(node.module.split(".")[0], "vgamepad",
                                     "模块顶层又 import vgamepad 了")
+
+class TestShipAcceptsCleanMachine(unittest.TestCase):
+    """`audit_ship` 不能把「check_config 提醒你配环境」判成失败（2026-11-29，CI）。
+
+    ## 病
+
+    `audit_ship` 测的是「发布集在**别人的干净机器**上能不能跑」。
+    而 `check_config` 在没配好环境的机器上 **exit 1 是正确行为** ——
+    它就是在告诉你「去配 `paths.json` / 设 `ONE_DRAGON_HOME`」。
+    它的职责是**报环境问题**，不是**保证环境没问题**。
+
+    第一次真的发版就卡在这一步：CI runner 上既没 OneDragon 也没 `paths.json`，
+    `check_config` 按设计 exit 1，`audit_ship` 判失败 -> 整个 Release 红。
+
+    ## 现在
+
+    `ship_ok(returncode, out, allow_exit1_with)`：
+    exit 1 **且**输出里有「请去配置」那三个标记之一 -> 算过。
+    **崩（traceback）/ exit 2 / 别的码，一律失败。**
+    """
+
+    def _ship_ok(self):
+        import importlib.util
+        import pathlib
+        f = pathlib.Path(__file__).resolve().parent.parent / "audit_ship.py"
+        spec = importlib.util.spec_from_file_location("_aship_t", f)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m.ship_ok
+
+    def test_clean_machine_reminder_is_ok(self):
+        ship_ok = self._ship_ok()
+        allow = ("配置不完整", "做法（二选一）", "找不到 OneDragon")
+        ci_tail = ("        做法（二选一）：\n"
+                   "          1 复制 paths.example.json 成 paths.json\n")
+        self.assertTrue(ship_ok(1, ci_tail, allow)[0],
+                        "干净机器上 check_config 的「请去配置」被判成失败了")
+        self.assertTrue(ship_ok(1, "✘ 配置不完整：\n  paths", allow)[0])
+        self.assertTrue(ship_ok(1, "✘ 找不到 OneDragon 的 python.exe", allow)[0])
+
+    def test_crash_still_fails(self):
+        ship_ok = self._ship_ok()
+        allow = ("配置不完整", "做法（二选一）", "找不到 OneDragon")
+        self.assertFalse(ship_ok(1, "Traceback (most recent call last):", allow)[0],
+                         "崩了却放行了 —— 那才是真该拦的")
+        self.assertFalse(ship_ok(2, "配置不完整", allow)[0],
+                         "exit 2 不该放行（那是配置缺失 / 参数错，不是提醒）")
+        self.assertFalse(ship_ok(1, "", allow)[0])
+        self.assertFalse(ship_ok(0, "", ())[0] is False)   # 0 永远是过
