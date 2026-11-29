@@ -123,7 +123,10 @@ def find_slider_rows(vs) -> list[tuple[int, str]]:
     # 拖到的是别的东西，还记成「音擎 ✔ 拉满」。
     NAMES = ("普通攻击", "闪避", "支援技", "特殊技", "连携技", "核心技")
     rows = []
-    for it in vs.items((450, 500, 750, 1050)):
+    # **从 450 起，不是 500**（BUG-028，2026-11-30）。
+    # 滚到顶时第一行的 y 正好在 500 边缘 —— 用 `500` 当起点会**把第一行切掉**，
+    # 于是 `result` 永远少一个项目。
+    for it in vs.items((450, 450, 750, 1050)):
         t = (it.get("text") or "").strip()
         if t in NAMES:
             rows.append((int(it.get("cy") or 0), t))
@@ -171,6 +174,7 @@ def maximize_all(ui, max_scroll: int = 10) -> dict:
     import time
     vs, inp = ui.vs, ui.inp
     result: dict = {}
+    _last_sig = ""      # **本次调用内**的上一帧指纹（BUG-028）
 
     # 滚到顶
     inp.move(900, 600)
@@ -201,9 +205,16 @@ def maximize_all(ui, max_scroll: int = 10) -> dict:
         # 现在靠「画面文本没变」判断到底。
         if new_this_round == 0 and step > 0:
             _sig = vs.text((450, 480, 1500, 1050))
-            if _sig == getattr(maximize_all, "_last_sig", ""):
+            # **用局部变量，别挂函数属性**（BUG-028，2026-11-30）。
+            #
+            # 原来是 `maximize_all._last_sig` —— 函数属性**跨调用保留**：
+            # 上一次跑完留下的指纹，会被这一次的第一轮当成「画面没变」
+            # 而**立刻 break**，于是**一个滑块都不拖**就报「0/0 拉满」。
+            #
+            # `_last_sig` 现在是本次调用内的局部变量（L177 初始化为 ""）。
+            if _last_sig and _sig == _last_sig:
                 break
-            maximize_all._last_sig = _sig
+            _last_sig = _sig
     return result
 
 
