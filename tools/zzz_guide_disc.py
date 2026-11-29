@@ -317,6 +317,8 @@ def main() -> int:
                     help="--all 时最多扫几个（0 = 全部）")
     ap.add_argument("--skip", type=int, default=0,
                     help="--all 时跳过前 N 个（从头扫太慢时用）")
+    ap.add_argument("--only", default="",
+                    help="--all 时只跑这几个（逗号分隔的角色名）")
     args = ap.parse_args()
 
     vs, inp = Vision(), Input()
@@ -334,6 +336,9 @@ def main() -> int:
 
         meta = json.loads((HERE / "disc_meta.json").read_text(encoding="utf-8"))
         names = sorted((meta.get("角色") or {}))
+        if args.only:
+            _want = [x.strip() for x in args.only.split(",") if x.strip()]
+            names = [n for n in _want if n in names] or _want
         if args.skip:
             names = names[args.skip:]
         if args.limit and args.limit > 0:

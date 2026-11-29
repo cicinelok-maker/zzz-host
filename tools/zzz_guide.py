@@ -248,10 +248,29 @@ def current_agent(ui: Ui) -> str:
                 t = (it.get("text") or "").strip()
                 if not t or any(k in t for k in SKIP):
                     continue
-                # **允许数字**（BUG-001，2026-11-29）：真角色里有「11号」。
-                # 原来 `[\u4e00-\u9fa5·]` 不允许数字，`fullmatch(..., "11号")` 返回 None
-                # —— 于是「11号」的**整个攻略体系都切不到**。
-                # 现在：至少一个汉字 + 允许数字/间隔号。
+                # **先用角色库里的名字去这段话里找**（2026-11-30，
+                # 「柳」那次定案的）—— 这一条必须放在 `fullmatch` **前面**。
+                #
+                # 实测证据（点中「柳」之后把顶部区域 dump 出来）：
+                #
+                # ```
+                # (787, 176)  '柳'            <- 名字就在那
+                # current_agent() -> '5柳'     <- 但读回来多了个 5
+                # ```
+                #
+                # OCR 把名字读成了 `'5柳'`（前导数字混进来）。而
+                # `fullmatch(r"(?=.*[\u4e00-\u9fa5])[\u4e00-\u9fa5·0-9]{1,12}", "5柳")`
+                # **是能过的**（BUG-001 为了「11号」放开了数字）——
+                # 于是它抢先 return 了 `'5柳'`，而 `'5柳'` 不在角色库里，
+                # `_is_real_agent` 判假，调用方看到的就是「读到的是空」。
+                #
+                # **先过库名匹配**：`'5柳'.endswith('柳')` -> 返回规范的 `'柳'`。
+                # 这样既保住「11号」（它在库里，能精确命中），又修好单字角色。
+                _nm = _match_known_name(t)
+                if _nm:
+                    return _nm
+
+                # 兜底：整段就是汉字/·/数字（允许「11号」这类还没进库的名字）。
                 if re.fullmatch(r"(?=.*[\u4e00-\u9fa5])[\u4e00-\u9fa5·0-9]{1,12}", t):
                     return t
         return ""
@@ -269,6 +288,43 @@ def current_agent(ui: Ui) -> str:
     vs.frame(force=True)
     n = _read_regions()
     return n
+
+
+def _match_known_name(text: str) -> str:
+    """这段 OCR 文本里**有没有**角色库中的某个名字。返回**库里的规范名**。
+
+    ## 为什么需要（2026-11-30）
+
+    `current_agent` 原来只认「整段恰好是名字」。而角色牌上 OCR 常常是
+    `"柳Lv.60"` 这种粘连 —— 于是**单字角色**（柳 / 雅 / 照）永远读不出来。
+
+    日志证据：
+
+    ```
+    点 @(1064,523) 后网格关了 ✔      <- 角色真的选中了
+    点了但读到的是「空」              <- 只是名字读不到
+    ```
+
+    ## 规则
+
+    库名出现在文本的**开头或结尾**（允许两边有别的字），取**最长**的那个 ——
+    「星徽·比利」要优先于「比利」，「零号·安比」要优先于「安比」。
+    """
+    try:
+        import json
+        from pathlib import Path as _P
+        meta = json.loads((_P(__file__).parent / "disc_meta.json")
+                          .read_text(encoding="utf-8"))
+        names = sorted((meta.get("角色") or {}), key=len, reverse=True)
+    except Exception:
+        return ""
+    t = (text or "").strip()
+    if not t:
+        return ""
+    for nm in names:
+        if t == nm or t.startswith(nm) or t.endswith(nm):
+            return nm
+    return ""
 
 
 def _is_real_agent(name: str) -> bool:
@@ -398,6 +454,70 @@ def reset_view(ui: Ui, verbose: bool = True) -> bool:
     return ok
 
 
+def find_in_grid(vs, name: str, region=(250, 150, 1700, 1050)):
+    """在「选择代理人」网格里按**逐项**找名字。找不到返回 None。
+
+    ## 为什么不用 `vs.find(name, region)`（2026-11-30，探针实测）
+
+    这是「选不中」的**根因**。
+
+    我写了个探针把网格逐屏 `items()` 全读出来：**59 个名字，一个不漏**。
+    然后用同一套逻辑去查 20 个「选不中」的角色：
+
+    ```
+    在网格里（15 个）：叶瞬光 安东 希希芙 柳 格莉丝 比利 爱丽丝 真斗
+                       知更鸟 耀嘉音 艾莲 莱卡恩 伊德海莉 悠真 星徽·比利
+    不在网格里（ 5 个）：卡芙卡 11号 奥菲丝&鬼火 席德 扳机
+    ```
+
+    **15 个明明在，`select_agent` 却报「滚了 41 屏都没找到」。**
+
+    差别就在这里：`vs.find(name, region)` 是把区域里的文本**合并后做子串匹配**，
+    而卡片上名字旁边还有等级/属性/稀有度，OCR 很容易把「丽娜」和「Lv.60」
+    连成一个 item —— 那时 `find("丽娜")` 仍然命中，但**如果反过来是先读到
+    名字再加前缀（比如「⊞ 丽娜」），或者名字被拆成两段，就会漏**。
+
+    `items()` 拿的是**每个 OCR 框自己的文本**，粒度对得上卡片。
+
+    ## 匹配规则
+
+    · 完全相等 -> 命中
+    · 目标名是某个 item 的**前缀或后缀**，且 item 长不超过目标 +4 个字
+      （容忍「丽娜Lv60」「↗丽娜」这种粘连）-> 命中
+    · 用 `core.agent_name.lenient_match` 兜底（中点/全角/错字）
+
+    ## 返回
+
+    item 本身（带 `cx`/`cy`/`text`），调用方拿 `cy - 60` 点卡片。
+    """
+    from core.agent_name import lenient_match
+
+    best = None
+    for it in vs.items(region):
+        t = (it.get("text") or "").strip()
+        if not t or len(t) > len(name) + 4:
+            continue
+        hit = (t == name
+               or (len(name) >= 2 and (t.startswith(name) or t.endswith(name)))
+               or lenient_match(t, name))
+        if not hit:
+            continue
+        # 多个命中时取**最靠上**的（网格从上往下排，第一个就是它）
+        if best is None or it.get("cy", 0) < best.get("cy", 0):
+            best = it
+    return best
+
+
+def grid_names(vs, region=(250, 150, 1700, 1050)) -> set:
+    """当前这一屏网格里所有「像名字」的文本。只用于诊断/跳过。"""
+    out = set()
+    for it in vs.items(region):
+        t = (it.get("text") or "").strip()
+        if 2 <= len(t) <= 12 and _is_real_agent(t):
+            out.add(t)
+    return out
+
+
 def select_agent(ui: Ui, name: str, max_scroll: int = 40) -> bool:
     """在养成指南里切到指定角色。
 
@@ -516,48 +636,95 @@ def select_agent(ui: Ui, name: str, max_scroll: int = 40) -> bool:
             break
         last_sig = sig
 
-        hit = vs.find(name, (250, 250, 1650, 1000))
+        # **搜索区域放宽**（2026-11-30）：原来 (250,250)-(1650,1000)，
+        # 网格第一行可能挨着 y=250 被切掉，最后一行也可能超出 1000。
+        hit = find_in_grid(vs, name)
         if hit:
-            # **要点卡片，不是点名字文字** —— 名字在卡片下方约 55px，
-            # 实测点名字那行不选中（点完读到「空」）。
-            tx, ty = hit["cx"], hit["cy"] - 60
-            print(f"    第 {k + 1} 屏找到「{name}」名字 @({hit['cx']},{hit['cy']})"
-                  f"，点卡片 @({tx},{ty})")
-            inp.move(tx, ty)
-            time.sleep(0.25)
-            inp.click(tx, ty, wait=2.5)
-            try:
-                vs.wait_still(quiet=0.4, timeout=3.0)
-            except Exception:
-                time.sleep(0.5)
-            vs.frame(force=True)
-
-            # **点完要等名字读出来** —— 实测点中后立刻读会拿到「中」这种噪声
-            # （面板在重算，OCR 还没稳定）。轮询几次。
-            got = ""
-            for _k in range(8):
-                time.sleep(0.8)
+            # 点卡片再验证。**失败要重试** —— 原来点一次不中就 `return False`，
+            # 而「点了但读到的是空」多半是**那一帧 OCR 没稳定**，再点一次就好。
+            #
+            # 三次机会，每次重新找卡片位置（列表可能被上一次点击带动了一下）。
+            for attempt in range(3):
                 vs.frame(force=True)
-                _g = current_agent(ui)
-                if _is_real_agent(_g):
-                    got = _g
-                    break
-            if _is_real_agent(got) and (got == name or name in got or got in name):
-                print(f"    ✔ 已切到「{got}」")
-                # 等它重算（智能计算有延迟）
-                for _ in range(6):
+                h = find_in_grid(vs, name) or hit
+                # **要点卡片，不是点名字文字** —— 名字在卡片下方约 55px，
+                # 实测点名字那行不选中（点完读到「空」）。
+                tx = h["cx"]
+                ty = h["cy"] - 60
+                # **别点出网格**：网格上边界附近 `cy-60` 会到标题栏上，
+                # 那里点下去什么也不会发生（读数还是空）。
+                ty = max(ty, 200)
+                print(f"    第 {k + 1} 屏找到「{name}」名字 @({h['cx']},{h['cy']})"
+                      f"，点卡片 @({tx},{ty})"
+                      + (f"（第 {attempt + 1} 次）" if attempt else ""))
+                # **按「网格关没关」判点没点中**（2026-11-30）。
+                #
+                # 单字名（「柳」「雅」「照」）会在别处文本里也出现 ——
+                # `find_in_grid` 可能匹配到非卡片的文字，点下去什么也没发生，
+                # 而那时**网格还开着**。
+                #
+                # 原来只看「读到的名字对不对」，于是失败后重试时网格已经
+                # 被 `current_agent` 的滚顶带动、名字跑到别的 y —— 越试越偏。
+                #
+                # 现在：**三个 y 偏移逐个试，网格一关就说明点中了**。
+                got = ""
+                for dy in (-60, 0, 60):
+                    cy0 = max(h["cy"] + dy, 200)
+                    inp.move(tx, cy0)
+                    time.sleep(0.22)
+                    inp.click(tx, cy0, wait=2.2)
                     try:
-                        vs.wait_still(quiet=0.4, timeout=1.5)
+                        vs.wait_still(quiet=0.4, timeout=2.5)
                     except Exception:
-                        time.sleep(0.4)
-                    if "养成材料" in vs.text((600, 380, 1800, 1080)):
+                        time.sleep(0.5)
+                    vs.frame(force=True)
+                    if not vs.find("选择代理人", (0, 0, 1920, 400)):
+                        print(f"      点 @({tx},{cy0}) 后网格关了 ✔")
                         break
-                    time.sleep(0.5)
-                return True
-            print(f"    点了但读到的是「{got or '空'}」")
+                    print(f"      点 @({tx},{cy0}) 网格还开着，换偏移再试")
+
+                # **点完要等名字读出来** —— 实测点中后立刻读会拿到「中」这种噪声
+                # （面板在重算，OCR 还没稳定）。轮询几次。
+                for _k in range(10):
+                    time.sleep(0.8)
+                    vs.frame(force=True)
+                    _g = current_agent(ui)
+                    if _is_real_agent(_g):
+                        got = _g
+                        break
+                if _is_real_agent(got) and (got == name or name in got
+                                            or got in name):
+                    print(f"    ✔ 已切到「{got}」")
+                    # 等它重算（智能计算有延迟）
+                    for _ in range(6):
+                        try:
+                            vs.wait_still(quiet=0.4, timeout=1.5)
+                        except Exception:
+                            time.sleep(0.4)
+                        if "养成材料" in vs.text((600, 380, 1800, 1080)):
+                            break
+                        time.sleep(0.5)
+                    return True
+                print(f"    点了但读到的是「{got or '空'}」"
+                      + ("，重试…" if attempt < 2 else ""))
+                # 网格可能已经关了 -> 重新打开再找
+                vs.frame(force=True)
+                if not vs.find("选择代理人", (0, 0, 1920, 400)):
+                    inp.move(P_SEL_GRID[0], P_SEL_GRID[1])
+                    time.sleep(0.25)
+                    inp.click(P_SEL_GRID[0], P_SEL_GRID[1], wait=2.2)
+                    vs.frame(force=True)
+            print(f"    ✘ 点了 3 次都没切到「{name}」")
             return False
 
     print(f"    ✘ 滚了 {max_scroll + 1} 屏都没找到「{name}」")
+    # **报一下网格里到底有几个名字** —— 这能立刻区分
+    # 「我们漏读了」和「这版真的没有它的攻略」。探针那次就是靠这个定案的。
+    try:
+        _n = len(grid_names(vs))
+        print(f"      当前这屏网格里读到 {_n} 个名字（最后停在这里）")
+    except Exception:
+        pass
     print(f"      可能：① 名字 OCR 读残了 ② 面板还没加载完 ③ 真的没有攻略")
     print(f"      重跑一次通常就好 —— 别据此判断这个角色没攻略")
     # 关掉网格，别把它留在打开状态

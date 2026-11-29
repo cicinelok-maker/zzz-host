@@ -1092,6 +1092,9 @@
     },
     {
      "flag": "--skip"
+    },
+    {
+     "flag": "--only"
     }
    ],
    "json_output": true,
