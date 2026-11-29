@@ -14574,3 +14574,84 @@ class TestCanonicalSetNeverLies(unittest.TestCase):
             self.assertIn("_set未知", src,
                           f"{rel} 没标 `_set未知` —— 下游分不清"
                           f"「OCR 原文」和「权威套装名」")
+
+
+class TestExitCodesMatchReality(unittest.TestCase):
+    """`tools.json` 的 `exit_codes` 必须**和代码对得上**（BUG-060）。
+
+    ## 病
+
+    `9` 是 `core/cli.py` 里 `SystemExit(EXIT_ARGS)` 抛的 ——
+    它**不在工具文件里**，所以 `gen_manifest` 扫 `return N` **永远扫不到**。
+
+    实测（修前）：
+
+    ```
+    用了 core.cli 的工具: 43 个
+    tools.json 里 exit_codes 含 9 的: 2 个
+    ```
+
+    接手的 agent 看清单会以为「这 41 个工具参数写错**不会**返 9」——
+    于是把 `EXIT_ARGS` 当成普通失败去重试，而**重试一万次也没用**
+    （参数写错了，重试不会变成对的）。
+
+    ## 这条守什么
+
+    **源码 `import core.cli` <=> `tools.json` 的 `exit_codes` 里有 9。**
+    两边不一致就红。
+    """
+
+    def test_agents_using_core_cli_declare_nine(self):
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        manifest = json.loads(
+            (root.parent / "tools.json").read_text(encoding="utf-8"))
+        by_name = {t["name"]: t for t in (manifest.get("tools") or [])}
+
+        uses_cli, missing = [], []
+        for f in root.rglob("*.py"):
+            if "_legacy" in str(f) or f.name.startswith("test"):
+                continue
+            src = f.read_text(encoding="utf-8", errors="replace")
+            if "core.cli import" not in src and "from core import cli" not in src:
+                continue
+            stem = f.stem
+            uses_cli.append(stem)
+            t = by_name.get(stem)
+            if t is None:
+                continue          # 不在清单里的辅助模块，跳过
+            if 9 not in (t.get("exit_codes") or []):
+                missing.append(stem)
+
+        self.assertTrue(uses_cli, "一个用 core.cli 的工具都没找到 —— 扫描逻辑坏了")
+        self.assertEqual(
+            missing, [],
+            "这些工具用了 `core.cli`（会返 9 = 参数写错），但 `tools.json` "
+            "没声明 9 —— agent 会当成普通失败去重试：\n  " + "\n  ".join(missing))
+
+    def test_manifest_covers_all_agent_facing_tools(self):
+        """`tools.json` 的工具数 == `tools/zzz_*.py` 的个数 + 其它入口。
+
+        这条防的是「新加了工具但忘了重生成清单」。
+        """
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        manifest = json.loads(
+            (root.parent / "tools.json").read_text(encoding="utf-8"))
+        names = {t["name"] for t in (manifest.get("tools") or [])}
+        # 真正的 CLI 入口：有 `if __name__ == "__main__"` 的
+        entry = set()
+        # **只查 zzz_***：udit_* / cleanup_tools / eishu* 是内部自检
+        # 兼维护脚本，本来就不该进「给 agent 看的工具清单」。
+        # 第一版查了全部入口，红的那 6 个全是这类 —— **查了不该查的范围**。
+        for f in root.glob("zzz_*.py"):
+            src = f.read_text(encoding="utf-8", errors="replace")
+            if '__name__ == "__main__"' in src:
+                entry.add(f.stem)
+        missing = sorted(entry - names)
+        self.assertEqual(
+            missing, [],
+            "这些入口不在 `tools.json` 里 —— 忘了跑 `python tools/gen_manifest.py`：\n  "
+            + "\n  ".join(missing))

@@ -283,6 +283,20 @@ def scan_tool(p: pathlib.Path) -> dict | None:
                 for _m in re.finditer(r"\belse\s+(\d+)\b", _line):
                     _codes.add(int(_m.group(1)))
         codes = sorted(_codes)
+    else:
+        codes = sorted(set(codes))
+
+    # **用了 `core.cli` 的工具要能返 9**（BUG-060，2026-11-29）。
+    #
+    # 9 是 `core/cli.py` 里 `SystemExit(EXIT_ARGS)` 抛的 —— 它**不在工具文件里**，
+    # 所以上面扫 `return N` 永远扫不到。
+    #
+    # 实测：**43 个工具**用了 `core.cli`，而 `tools.json` 只有 **2 个**列了 9。
+    # 接手的 agent 看清单会以为「这 41 个工具参数写错不会返 9」——
+    # 于是把 `EXIT_ARGS` 当成普通失败去重试，而**重试一万次也没用**。
+    if "core.cli import" in s or "from core import cli" in s:
+        codes = sorted(set(codes) | {9})
+
     return {
         "name": name,
         "cmd": f"python tools/{p.name}",

@@ -3156,3 +3156,88 @@ self.assertIn("_set未知", src, ...)
 
 **P2 进度：27 / 63。**
 
+## P2 第十二批：`tools.json` 的退出码和代码对不上（BUG-060）
+
+## 量化
+
+```
+用了 core.cli 的工具:      43 个
+tools.json 里含 9 的:       2 个    <- 修前
+```
+
+## 病
+
+`9`（参数写错，`ARGERR:`）是 `core/cli.py` 里 `SystemExit(EXIT_ARGS)` 抛的 ——
+**它不在工具文件里**，而 `gen_manifest` 扫的是工具文件里的 `return N`，
+**永远扫不到**。
+
+接手的 agent 看清单会以为「这 41 个工具参数写错**不会**返 9」——
+于是把 `EXIT_ARGS` 当成普通失败去重试，**而重试一万次也没用**
+（参数写错了，重试不会变成对的）。
+
+## 修法
+
+`gen_manifest` 里加一条：**源码 import 了 `core.cli` 就给 `exit_codes` 加 9**。
+
+修后：**2 / 47 -> 38 / 47**，「用了 `core.cli` 但清单里没 9 的」**零**。
+
+## 变异证据（这次是"意外"给的，但有效）
+
+我写变异脚本想验证时，脚本的读取线程崩了 —— **`gen_manifest.py` 被留在变异状态**
+（`if "core.cli import" ...` 被改成 `if False:`），然后我重生成了一次清单。
+
+**结果**：
+
+```
+FAIL: test_agents_using_core_cli_declare_nine
+  ['disc_gaps', 'gap_analysis', 'live', 'od_material_farm', ... ] 12 个
+```
+
+**变异确实让新测试红了，而且报的正是缺 9 的那批。**
+（后来把 `gen_manifest.py` 和 `tools.json` 都修回来了，现在是 38/47。）
+
+## 关于这次意外：我该更小心
+
+`subprocess.run(capture_output=True)` 在长输出时**读取线程会崩**，
+而崩溃会让 `finally` **来不及跑完** —— 于是"变异验证"变成"留下变异"。
+
+**两次**都是这个原因（`tools.json` 一次、`gen_manifest.py` 一次）。
+
+**教训**：变异验证要**显式备份文件**，不要只靠内存里的 `orig` + `finally`；
+长输出的 `subprocess.run` 要加 `stdout=subprocess.DEVNULL` 或 `errors='replace'`。
+
+## 我的测试范围也写宽了一次
+
+第一版 `test_manifest_covers_all_tools` 查「所有有 `__main__` 的入口」——
+红了，缺的是：
+
+```
+audit_patterns  audit_ship  audit_stale_frame
+cleanup_tools   feishu      feishu_img
+```
+
+**这些是内部自检/维护脚本，本来就不该进「给 agent 看的工具清单」。**
+
+收窄到 `zzz_*` 之后**一个都不缺**。
+
+**测试查了不该查的范围，红的是测试，不是代码。**
+
+## 顺便：BUG-055 / 056 已经修了（本轮核实）
+
+| 项 | 实测 |
+|---|---|
+| **BUG-055** 「SCHEMA 没人比较」 | **已修** —— `core/state.py:90` 的 `check_status_schema` 存在，全仓 **10 处**在比 schema |
+| **BUG-056** 「`load_meta` 抛原生异常」 | **已修** —— 现在抛的是 `StateError(..., 2)`，和 `load_status` **同一个口径** |
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-060** | **修了**（`gen_manifest` 加 core.cli 规则；2 -> 38 / 47） |
+| **BUG-055** | **已修**（本轮核实） |
+| **BUG-056** | **已修**（本轮核实） |
+
+测试 631 -> **633**。
+
+**P2 进度：30 / 63。**
+
