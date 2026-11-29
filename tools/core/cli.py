@@ -113,16 +113,3 @@ class Parser(argparse.ArgumentParser):
         # 各个工具的 `main()` 不用改。
         raise SystemExit(EXIT_ARGS)
 
-class PubParser(Parser):
-    """给**会发到网上**的工具用：错误信息里不打印本机路径。
-
-    （现在和 `Parser` 行为一样，留着这个名字是为了以后要区分时有地方挂。）
-    """
-
-    def error(self, message: str):        # type: ignore[override]
-        """参数写错 -> exit **9**（不是 argparse 默认的 2）。"""
-        self.print_usage(sys.stderr)
-        print(f"{ARGERR_PREFIX} {message}", file=sys.stderr)
-        # **用 SystemExit 而不是 return 码** —— argparse 的调用约定就是这样，
-        # 各个工具的 `main()` 不用改。
-        raise SystemExit(EXIT_ARGS)
