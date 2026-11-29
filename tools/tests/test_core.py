@@ -15234,3 +15234,82 @@ class TestWaitStillActuallyWaits(unittest.TestCase):
             forced,
             "`wait_still` 里没有 `frame(force=True)` —— "
             "它拿的是缓存帧，那「画面有没有变」永远答不出来")
+
+
+class TestEverySetIsCovered(unittest.TestCase):
+    """`vocab.SETS` 里的每一个套装，**角色库至少要提到一次**。
+
+    ## 这条是「用户指出来的」
+
+    我在 `KNOWN-GAPS.md` 里写过一句：
+
+    > 「只有 `山大王` 两个字段都没有 —— 它才是「这个套装从来没被任何角色需要」」
+
+    **用户直接说：「有些角色还是要山大王的」。**
+
+    **我错在拿「我们的数据」去查「我们的数据」** —— 循环论证。
+
+    > **「我们的库没记」不等于「游戏里没人要」。**
+
+    `山大王` 是游戏里真实存在的套装，而 `disc_meta.json` 里**一个角色都没给它**
+    —— **那是库的缺口**，不是「套装没人要」。
+
+    ## 这条守什么
+
+    `vocab.SETS`（权威套装表）里每个名字，都必须在 `角色` 的
+    `四件套` 或 `两件套候选` 里出现过**至少一次**。
+
+    ## 为什么是棘轮
+
+    `山大王` 现在**还没补**（需要游戏内的「哪些角色要它」，我没有）。
+    所以允许它一个例外 —— **但只许少，不许再多**。
+    补完之后把 `KNOWN_GAP` 改成空集，这条就变成「一个都不许漏」。
+    """
+
+    #: 已知未覆盖的。**只许变少** —— 补完改成 `set()`。
+    KNOWN_GAP = {"山大王"}
+
+    def test_all_sets_mentioned(self):
+        import json
+        import pathlib
+        import sys
+        root = pathlib.Path(__file__).resolve().parent.parent
+        sys.path.insert(0, str(root))
+        from core import vocab
+
+        meta = json.loads((root / "disc_meta.json").read_text(encoding="utf-8"))
+        roles = meta.get("角色") or {}
+        four = {c.get("四件套") for c in roles.values() if c.get("四件套")}
+        two = set()
+        for c in roles.values():
+            two |= set(c.get("两件套候选") or [])
+
+        uncovered = {s for s in vocab.SETS if s not in four and s not in two}
+        extra = uncovered - self.KNOWN_GAP
+        self.assertEqual(
+            sorted(extra), [],
+            "这些套装在 `vocab.SETS` 里，但**一个角色都没提到** —— "
+            "要么补进 `disc_meta.json` 的对应角色，要么确认它不该在表里：\n  "
+            + "\n  ".join(sorted(extra)))
+
+    def test_known_gap_still_gap(self):
+        """`山大王` 补上了的话，把 `KNOWN_GAP` 清掉 —— 别让这条松掉。"""
+        import json
+        import pathlib
+        import sys
+        root = pathlib.Path(__file__).resolve().parent.parent
+        sys.path.insert(0, str(root))
+        from core import vocab
+
+        meta = json.loads((root / "disc_meta.json").read_text(encoding="utf-8"))
+        roles = meta.get("角色") or {}
+        four = {c.get("四件套") for c in roles.values() if c.get("四件套")}
+        two = set()
+        for c in roles.values():
+            two |= set(c.get("两件套候选") or [])
+
+        if "山大王" in vocab.SETS:
+            now_covered = "山大王" in four or "山大王" in two
+            if now_covered and "山大王" in self.KNOWN_GAP:
+                self.fail("`山大王` 已经补进角色库了 —— 把这条测试的 "
+                          "`KNOWN_GAP` 改成 `set()`，让棘轮收紧")
