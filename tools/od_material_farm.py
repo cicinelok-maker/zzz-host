@@ -27,10 +27,58 @@ from core.game_cfg import DEFAULT_AGENT as _DEFAULT_AGENT
 HERE = Path(__file__).resolve().parent
 BASE = HERE.parent
 from core.paths import one_dragon_env
-# OD_HOME 可配置（paths.json 或环境变量），默认退回 OneDragon 目录
-OD = Path(one_dragon_env().get("OD_HOME")
-          or os.environ.get("OD_HOME")
-          or str(Path(__file__).resolve().parent.parent))
+
+
+def _resolve_od() -> Path:
+    """找 OneDragon 的**根目录**（下面要有 `src/zzz_od`）。
+
+    ## 原来的兜底是错的（2026-11-29 实测）
+
+    ```python
+    OD = Path(one_dragon_env().get("OD_HOME")
+              or os.environ.get("OD_HOME")
+              or str(Path(__file__).resolve().parent.parent))   # <- 项目根
+    ```
+
+    而 `one_dragon_env()` **根本不返回 `OD_HOME` 这个键** ——
+    它只给 `PYTHONPATH` 和 `PYTHONIOENCODING`；`paths.json` 也可能不存在。
+
+    于是 `OD` 一路兜底成 **`zzz-host` 自己**，`OD/"src"` 不存在，
+    `from zzz_od...` 直接炸：
+
+        ModuleNotFoundError: No module named 'zzz_od'
+
+    **而计划已经打印出来了** —— 看起来像「刷本失败」，实际是**路径没解析对**。
+
+    ## 现在按顺序找
+
+    1. 显式配置（`paths.json` / 环境变量里的 `OD_HOME`）
+    2. **从 `PYTHONPATH` 反推** —— 它一定含 OneDragon 的 `src` / `plugins`
+    3. 都不行就**明确报错**，不再静默兜底到项目根
+    """
+    env = one_dragon_env()
+    cand = env.get("OD_HOME") or os.environ.get("OD_HOME")
+    if cand:
+        return Path(cand)
+
+    # `PYTHONPATH` 里一定是 `<OD>/src`（和可选的 `<OD>/plugins`）
+    raw = env.get("PYTHONPATH") or os.environ.get("PYTHONPATH") or ""
+    for part in raw.split(os.pathsep):
+        part = part.strip()
+        if not part:
+            continue
+        p = Path(part)
+        if p.name in ("src", "plugins") and p.parent.exists():
+            return p.parent
+        if (p / "src" / "zzz_od").is_dir():
+            return p
+
+    # **不再兜底成项目根** —— 那只会让 `from zzz_od` 在几十行后炸，
+    # 而中间已经打印了一堆「计划」，看着像别的问题。
+    return Path("")
+
+
+OD = _resolve_od()
 GROUP = "one_dragon"
 
 

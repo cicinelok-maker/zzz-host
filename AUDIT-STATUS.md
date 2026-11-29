@@ -620,3 +620,100 @@ Anchor("代理人培训", (0,0,1920,1080),
 凯撒 LV10/10，面板显示「物品不足」「0/4」。点「晋升」**界面不变**（按钮是灰的）。
 **要抓「晋升结果」那一屏，得先有材料** —— 那是刷本的事，这次做不了。
 
+### ⑥ 「缺多少刷多少」—— 有，是 `zzz_gap.py`；但**晋升面板的读数一直是反的**
+
+用户问：「有判断缺多少刷多少的代码吧」。**有**，而且比我预想的好。
+
+#### `zzz_gap.py` = 读游戏官方养成指南的缺口
+
+```
+$ python tools/zzz_gap.py 凯撒
+═══ 官方缺口（读自游戏，不是估算）═══
+【代理人升级&晋升】  丁尼 800,000
+初阶防护认证章      所需 4   已有 0   仍需 4
+高阶防护认证章      所需 32  已有 0   仍需 32
+捍卫者认证章        所需 30  已有 0   仍需 30
+资深调查员记录      所需 298 已有 211 仍需 87
+
+═══ 刷本计划（按材料类型推副本，不是按角色硬编码）═══
+初阶防护认证章   4  实战模拟室·代理人晋升   1 次  100 电
+合计电量 3480   按 240/轮算 15 轮
+```
+
+`--max-elec` **默认 240，超出自动截断次数** —— 正是用户要的「别一直刷」。
+
+材料 → 副本的映射在 `core/mission_map.py`：
+`代理人晋升` 按职业推 `{职业}演练`（凯撒是防护 → **防护演练**）。
+
+#### ⚠ 顺带揪出：`read_material` 在**晋升面板上读反了**
+
+两个面板的 `0/N` **约定相反**：
+
+| 面板 | `0/N` 含义 | 出处 |
+|---|---|---|
+| 培训面板 | 已选 0 / **拥有** N | `parse_panel` docstring（对） |
+| **职级晋升面板** | 已选 0 / **需要** N | 实测「物品不足」+ `zzz_gap` 显示「已有 0」 |
+
+`read_material` 一律按「分母=拥有」解 —— 在晋升面板上**反了**。后果：
+
+```
+read_material -> (4, 0)          = (拥有 4, 已选 0)   <- **假的**
+if have < req -> 4 < 0  = False  <- 跳过「转化获取」
+if have < req -> False           <- 直接点灰掉的「晋升」
+-> 「点了确认但材料没变化（4/0）」  <- **连报错信息都是错的**
+```
+
+**修法**：新增 `read_ascend_material(vs)` 返回 `(已选, 需要)`，`do_ascend` 改用它；
+报错文案改成「已选 X / 需要 Y」+ 指向 `zzz_gap.py` 看真实拥有量。
+加 `TestAscendPanelConvention`（4 个用例，含「丁尼 `3756564/24000` 不能被当成材料」）。
+
+#### 刷本路上的两条坎（都不是 bug，是设计）
+
+1. **额度闸门**：`zzz_gap --run` 直接刷会被拦 ——
+   「今天已经刷过 N 次，再刷一遍会把明天的电量提前烧掉。确实要刷就加 `--again`。」
+   **这是对的**（保护电量）。`zzz_gap` 没暴露 `--again`，得直接调 `od_material_farm`。
+2. **`--mission` 单独传不够**：`od_material_farm` 要
+   `--training 代理人晋升 --mission 防护演练` **两个都给**，
+   只传 `--mission` 会 exit 2「没指定要刷什么」。
+
+#### ⚠⚠ 刷本真正失败的原因：**`OD` 兜底成了项目自己**
+
+`od_material_farm.py` 原来这么算 OneDragon 根目录：
+
+```python
+OD = Path(one_dragon_env().get("OD_HOME")
+          or os.environ.get("OD_HOME")
+          or str(Path(__file__).resolve().parent.parent))   # <- 项目根
+```
+
+而 `one_dragon_env()` **根本不返回 `OD_HOME` 这个键** ——
+它只给 `PYTHONPATH` 和 `PYTHONIOENCODING`；`paths.json` 也可能不存在。
+
+于是 `OD` 一路兜底成 **`zzz-host` 自己**，`OD/"src"` 不存在：
+
+```
+计划：实战模拟室 · 代理人晋升 ×1        <- 已经打印了！
+ModuleNotFoundError: No module named 'zzz_od'
+```
+
+**`zzz_od` 是 OneDragon 的包**（GPL 那个依赖），在
+`E:\OneDragon\...\src\zzz_od` —— 路径对的时候能导入。
+
+**看起来像「刷本失败」，实际是「路径没解析对」**，而且顺序很坑：
+计划先打印，再炸，很容易被当成刷本逻辑的问题。
+
+**修法**：`_resolve_od()` 按序找 —— ① 显式配置 ② **从 `PYTHONPATH` 反推**
+（它一定含 `<OD>/src`）③ 都找不到就**明确报错**，不再静默兜底到项目根。
+
+**实测**：`OD = E:\OneDragon\ZenlessZoneZero-OneDragon-v2.6.1-Full`，
+`src/zzz_od` 存在 ✔
+
+#### `--training` 和 `--mission` **两个都要给**
+
+```
+--training 代理人晋升 --mission 防护演练     ✔
+--mission 防护演练                          ✘ exit 2「没指定要刷什么」
+```
+
+子副本名从 `core/mission_map.py` 的 `ASCEND_DRILL["防护"]` 取 = **「防护演练」**。
+

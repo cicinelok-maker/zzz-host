@@ -200,7 +200,7 @@ def rule_d(text: str):
                         #   top_count(vs)      数已选张数
                         #   _bottom_state(ui)  读底部栏状态
                         #   read_material(vs)  读材料数量
-                        "top_count(", "_bottom_state(", "read_material(",
+                        "top_count(", "_bottom_state(", "read_material(", "read_ascend_material(",   # 职级晋升面板的读数（2026-11-29 从 read_material 拆出来）
                         "can_ascend("))
         if not verified:
             # 报**点击那一行**，不是「找按钮」那一行 +2 —— 现在两者

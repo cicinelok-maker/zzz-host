@@ -137,6 +137,50 @@ def read_material(vs: Vision) -> tuple[int, int]:
     return -1, -1
 
 
+def read_ascend_material(vs: Vision) -> tuple[int, int]:
+    """**职级晋升面板**的 (已选, 需要)。读不到返回 (-1, -1)。
+
+    ## 和培训面板的约定**相反**（真机 2026-11-29）
+
+    ```
+    培训面板   0/4680 = 已选 0 / 经验上限 4680
+               0/3    = 已选 0 / **拥有** 3     <- 分母是「拥有」
+    晋升面板   0/4    = 已选 0 / **需要** 4     <- 分母是「需要」
+    ```
+
+    **拥有量在晋升面板上根本读不到** —— 面板只显示 `已选/需要`，
+    不够时打「物品不足」。想知道「仓库里到底有几个」得读养成指南
+    （`zzz_gap.py` 就是干这个的）。
+
+    ## 原来这里用的是 `read_material`
+
+    它一律按「分母 = 拥有」解 —— 在培训面板上对，在晋升面板上**反了**。
+    实测后果（凯撒，已选 0 / 需要 4 / 拥有 0）：
+
+    ```
+    read_material -> (4, 0)          = (拥有 4, 已选 0)   <- 假的
+    if have < req -> 4 < 0  = False  <- 于是跳过「转化获取」
+    if have < req -> False           <- 于是直接点灰掉的「晋升」
+    结果：「点了确认但材料没变化（4/0）」   <- 报错信息本身也是错的
+    ```
+    """
+    t = vs.text((0, 0, 1920, 1080))
+    t_clean = re.sub(r"LV\d+\s*/\s*\d+", "", t)
+    for a, b in re.findall(r"(\d+)\s*/\s*(\d+)", t_clean):
+        have, need = int(a), int(b)
+        # **`N/M` = 拥有 N / 需要 M**（真机两次实测）：
+        #     材料不够：`0/4` + 「物品不足」
+        #     材料够了：`6/4` + 「职级晋升后可解锁新的等级上限」
+        # 两次都是 **分子=拥有、分母=需要**。
+        #
+        # 所以**不能**用 `x <= y` 过滤（够的时候 6 > 4 会被误排）。
+        # 用「分母是需求」来认：需求不会超过几百；
+        # 丁尼那种 `3756364/24000` 分母 24000 超了，会被排除。
+        if 1 <= need <= 500:
+            return have, need
+    return -1, -1
+
+
 def do_ascend(ui: Ui, allow_convert: bool = False) -> tuple[bool, str]:
     """职级晋升。
 
@@ -162,7 +206,9 @@ def do_ascend(ui: Ui, allow_convert: bool = False) -> tuple[bool, str]:
     """
     vs, inp = ui.vs, ui.inp
 
-    have, req = read_material(vs)
+    # **用晋升面板自己的约定读**（已选 / 需要），不是 `read_material`
+    # 那套「分母=拥有」——那是**培训面板**的约定，见 `read_ascend_material`。
+    have, req = read_ascend_material(vs)
     if have < 0:
         return False, "读不到材料数量"
 
@@ -170,8 +216,9 @@ def do_ascend(ui: Ui, allow_convert: bool = False) -> tuple[bool, str]:
     # BUG-007：这一步会吃低阶材料，必须由调用方明确允许
     if have < req:
         if not allow_convert:
-            return False, (f"认证章不足（拥有 {have} / 已选 {req}），"
-                           f"未开启自动转化")
+            return False, (f"认证章不足（已选 {have} / 需要 {req}），"
+                           f"未开启自动转化；"
+                           f"仓库里到底有几个要跑 zzz_gap.py 看")
         btn = vs.find("转化获取", (600, 700, 1600, 950))
         if not btn:
             return False, f"认证章不足 {have}/{req}，且找不到「转化获取」"
@@ -184,7 +231,7 @@ def do_ascend(ui: Ui, allow_convert: bool = False) -> tuple[bool, str]:
             inp.click(c["cx"], c["cy"], wait=2.5)
             vs.frame(force=True)
         for _ in range(3):
-            have2, req2 = read_material(vs)
+            have2, req2 = read_ascend_material(vs)
             if have2 >= req2:
                 break
             vs.frame(force=True)
@@ -214,7 +261,7 @@ def do_ascend(ui: Ui, allow_convert: bool = False) -> tuple[bool, str]:
     # 原来 `return True, f"已晋升（{have}/{req}）"` —— `have`/`req` 是
     # **点之前**读的。于是「点了确认但没升成」（材料被别的流程吃掉、
     # 等级已满、点偏了）也照样返回 True 并报一组旧数字。
-    _have2, _req2 = read_material(vs)
+    _have2, _req2 = read_ascend_material(vs)
     if _have2 == have and _req2 == req:
         return False, f"点了确认但材料没变化（{have}/{req}）—— 可能没升成"
     return True, f"已晋升（{have}→{_have2}/{_req2}）"

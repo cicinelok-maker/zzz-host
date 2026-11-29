@@ -12325,3 +12325,59 @@ class TestDestructiveIsDeclaredInSource(unittest.TestCase):
                          if (root / "tools" / x).exists()]) - 2,
             f"tools.json 里只有 {n_dest} 个 destructive，"
             f"而源码里声明的有 {len(self.MUST_DECLARE)} 个 —— 派生没生效？")
+
+class TestAscendPanelConvention(unittest.TestCase):
+    """职级晋升面板的 `0/N` 是「已选 / **需要**」，和培训面板**相反**。
+
+    ## 病（真机 2026-11-29）
+
+    `read_material` 一律按「分母 = **拥有**」解 —— 那是**培训面板**的约定
+    （`parse_panel` 的 docstring 写着 `0/3` = 已选 0 / 仓库拥有 3）。
+
+    但**晋升面板不是**：
+
+        晋升面板   0/4  = 已选 0 / **需要** 4
+                   拥有量在面板上根本读不到（要读养成指南，`zzz_gap.py` 干这个）
+
+    实测后果（凯撒，已选 0 / 需要 4 / 拥有 0）：
+
+        read_material -> (4, 0)          = (拥有 4, 已选 0)   <- **假的**
+        if have < req -> 4 < 0  = False  <- 跳过「转化获取」
+        if have < req -> False           <- 直接点灰掉的「晋升」
+        -> 「点了确认但材料没变化（4/0）」  <- 报错信息本身也是错的
+
+    ## 现在
+
+    `read_ascend_material(vs)` 返回 `(已选, 需要)`，并在 `do_ascend` 里用。
+    报错文案也改成「已选 X / 需要 Y」+ 指向 `zzz_gap.py` 看真实拥有量。
+    """
+
+    def _read(self, text):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import zzz_level
+
+        class V:
+            def text(self, r=None): return text
+        return zzz_level.read_ascend_material(V())
+
+    def test_parses_selected_over_required(self):
+        """`0/4` -> (0, 4)：已选 0、需要 4。"""
+        t = ("职级晋升 生命值 1701 +526 攻击力 153 +38 防御力 134 +42 "
+             "LV10/10 LV10/20 0/4 物品不足 3756564/24000 晋升")
+        self.assertEqual(self._read(t), (0, 4),
+                         "应读成「已选 0 / 需要 4」—— 不是「拥有 4」")
+
+    def test_ignores_money_pair(self):
+        """丁尼 `3756564/24000` 分子大于分母，不该被当成材料。"""
+        t = "职级晋升 LV10/10 0/4 3756564/24000 晋升"
+        self.assertEqual(self._read(t), (0, 4))
+
+    def test_ignores_level_pairs(self):
+        """`LV10/20` / `LV30/30` 不是材料。"""
+        t = "职级晋升 LV10/10 LV10/20 2/4 晋升"
+        self.assertEqual(self._read(t), (2, 4))
+
+    def test_unreadable(self):
+        self.assertEqual(self._read("职级晋升 什么都没有"), (-1, -1))

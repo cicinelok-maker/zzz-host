@@ -37,7 +37,7 @@
 |---|---|---|
 | `zzz_resource.py` | 200 | 读电量/母盘（只在主菜单可见）　`子命令 check/wait；参数 --json --need --timeout` |
 | `zzz_convert.py` | 209 | 材料转化（合成高阶材料）　`参数 --slot --all --agent --confirm` |
-| `zzz_level.py` | 396 | 角色等级/晋升（含转化获取自动合成）　`子命令 read/up/roster；参数 --agent --auto --times` |
+| `zzz_level.py` | 443 | 角色等级/晋升（含转化获取自动合成）　`子命令 read/up/roster；参数 --agent --auto --times` |
 | `zzz_skill.py` | 303 | 技能升级　`参数 --agent --max --out` |
 | `zzz_skill_target.py` | 137 | 按岗位给技能目标等级（强攻/异常/击破…）　`参数 --all` |
 | `zzz_core.py` | 405 | 核心技读取/升级（A-F 六个圈）　`参数 --agent --goto --out --times` |
@@ -48,7 +48,7 @@
 
 | 工具 | 行数 | 用途 |
 |---|---|---|
-| `od_material_farm.py` | 368 | 刷本入口（--training/--challenge/--patrol）　`参数 --training --patrol --challenge --hunt --times --mission` |
+| `od_material_farm.py` | 416 | 刷本入口（--training/--challenge/--patrol）　`参数 --training --patrol --challenge --hunt --times --mission` |
 | `zzz_farm_plan.py` | 641 | 刷本计划：按材料缺口自动分配电量　`参数 --battery --convert --run` |
 
 ## 五、辅助（3 个）
