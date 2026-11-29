@@ -2820,3 +2820,69 @@ return time.strftime("%G-W%V", t)
 
 **P2 进度：18 / 63。**
 
+## P2 第八批：`weekly` 的坏数据不能再崩（BUG-051 / 052）
+
+趁 BUG-053 刚动过这个文件，把同一个文件里的两条一起修了。
+
+## BUG-051 `_load` 对顶层非 dict 直接崩
+
+```python
+d = json.loads(...)              # [1,2,3] 或 "abc"
+if d.get("week") != _week_key(): # AttributeError: 'list' object has no attribute 'get'
+```
+
+而 `used()` / `free_left()` / `cost_for_next()` / `can_run()` **全都会崩**。
+
+**修法**：`if not isinstance(d, dict):` -> 当作「本周没记录」+ **打印警告**。
+
+## BUG-052 `runs` 的值不是数字时崩掉所有查询
+
+```python
+return int((_load().get("runs") or {}).get(name, 0))    # "abc" -> ValueError
+```
+
+**`free_left` / `cost_for_next` / `can_run` 全都调 `used()`** ——
+一个坏值让**整份周本判断**崩掉，traceback 里还看不出是哪个字段。
+
+**修法**：**返回 -1 表示「不知道」**（和 `farm_log.count_today_safe()` 同一套语义）。
+
+## 两种坏法**故意不一样**
+
+| 坏法 | 处理 | 为什么 |
+|---|---|---|
+| 顶层不是 dict | 当作「本周没记录」+ 警告 | 那只是**缓存**，重建就行 |
+| `runs` 的值不是数字 | **返回 -1** -> `can_run` **拒绝** | **次数是有限资源**，不知道就不能放行 |
+
+**「不知道」和「是 0」必须分开** —— 这是这一整轮里反复出现的同一个原则
+（BUG-140 电量 -1、BUG-077 读不到 vs 养满了、BUG-052 这里）。
+
+## 我第一版测试写错了
+
+```python
+w, tmp = self._with('{"week": "%s"}' % w._week_key())
+#                                          ^ 参数先求值，那时 w 还没绑上
+```
+
+`UnboundLocalError: cannot access local variable 'w' where it is not associated with a value`
+
+改成先 `from core import weekly as _W` 再 `_W._week_key()`。
+
+## 变异验证
+
+```
+把 _load 的 `if not isinstance(d, dict):` 改成 `if False:`
+  -> run_tests exit=1  ✔ 红了（测试有效）
+已还原
+```
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-051** | **修了**（非 dict -> 当作没记录 + 警告） |
+| **BUG-052** | **修了**（坏值 -> -1 -> `can_run` 拒绝） |
+
+测试 618 -> **621**（`TestWeeklySurvivesBadData` 3 个用例）。
+
+**P2 进度：20 / 63。**
+

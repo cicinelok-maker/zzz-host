@@ -79,6 +79,19 @@ def _load() -> dict:
         d = json.loads(STORE.read_text(encoding="utf-8"))
     except Exception:
         return {"week": _week_key(), "runs": {}}
+    # **顶层不是 dict 就直接当「没有记录」**（BUG-051，2026-11-29）。
+    #
+    # 原来直接 `d.get("week")` —— 文件里是 `[1,2,3]` 或 `"abc"` 就
+    # `AttributeError: 'list' object has no attribute 'get'`，
+    # 而 `used()` / `free_left()` / `can_run()` **全都会崩**。
+    #
+    # 这里「坏文件 = 没有记录」是对的：周本次数记错了比记不成**更危险**
+    # （会放行去刷已经用完的周本）。和 `farm_log` 那边不一样 ——
+    # 那边坏文件要**备份 + 喊**，因为那是**账本**；这里只是**次数缓存**。
+    if not isinstance(d, dict):
+        print(f"  ⚠ {STORE.name} 顶层不是对象（是 {type(d).__name__}）"
+              f"—— 当「本周没记录」处理")
+        return {"week": _week_key(), "runs": {}}
     if d.get("week") != _week_key():
         return {"week": _week_key(), "runs": {}}
     return d
@@ -91,7 +104,32 @@ def _save(d: dict) -> None:
 
 
 def used(name: str) -> int:
-    return int((_load().get("runs") or {}).get(name, 0))
+    """本周已经刷了几次。
+
+    ## 值不是数字时**不能崩掉所有查询**（BUG-052，2026-11-29）
+
+    ```python
+    return int((_load().get("runs") or {}).get(name, 0))     # "abc" -> ValueError
+    ```
+
+    而 `free_left` / `cost_for_next` / `can_run` **全都调它** ——
+    一个坏值让**整份周本判断**崩掉，traceback 里还看不出是哪个字段。
+
+    ## 现在
+
+    **返回 -1 表示「记录坏了，不知道」**（和 `farm_log.count_today_safe()` 同一套语义）。
+    调用方看到负数就知道要**保守**（不能放行去刷）。
+    """
+    runs = (_load().get("runs") or {})
+    if not isinstance(runs, dict):
+        print(f"  ⚠ weekly 的 `runs` 不是对象（是 {type(runs).__name__}）")
+        return -1
+    v = runs.get(name, 0)
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        print(f"  ⚠ weekly 的 `runs.{name}` 不是数字（是 {v!r}）—— 当作「不知道」")
+        return -1
 
 
 def free_left(name: str) -> int:
@@ -99,7 +137,10 @@ def free_left(name: str) -> int:
     lim = FREE_RUNS.get(name)
     if lim is None:
         return 0
-    return max(0, lim - used(name))
+    u = used(name)
+    if u < 0:
+        return 0          # 不知道 -> 保守：当作没免费次数（别放行）
+    return max(0, lim - u)
 
 
 def cost_for_next(name: str) -> int:
@@ -115,8 +156,12 @@ def can_run(name: str) -> tuple[bool, str]:
     """能不能刷 + 说明。**免费次数用完不代表不能刷。**"""
     if name not in FREE_RUNS:
         return False, f"不知道「{name}」的规则，不冒险"
-    left = free_left(name)
     u = used(name)
+    if u < 0:
+        return False, ("周本记录坏了（`runs` 里的值不是数字）—— "
+                       "不知道这周刷过没，**不敢说能刷**。"
+                       "修一下 state/weekly_farm.json 或者删掉它重来。")
+    left = free_left(name)
     lim = FREE_RUNS[name]
     if left > 0:
         return True, f"本周免费 {u}/{lim} 次，还剩 {left} 次（不花电量）"

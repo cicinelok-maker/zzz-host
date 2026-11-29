@@ -14252,3 +14252,105 @@ class TestGuideToolsUseRightExitCode(unittest.TestCase):
             "这些地方 `open_guide()` 失败后返回 3（选不中角色）—— "
             "应该是 4（到不了目标界面）。自动化会因此去换角色名重试：\n  "
             + "\n  ".join(bad))
+
+
+class TestWeeklySurvivesBadData(unittest.TestCase):
+    """`weekly` 的记录坏了**不能崩掉所有查询**（BUG-051 / BUG-052）。
+
+    ## BUG-051：顶层不是 dict
+
+    ```python
+    d = json.loads(...)          # [1,2,3] 或 "abc"
+    if d.get("week") != ...      # AttributeError: 'list' object has no attribute 'get'
+    ```
+
+    ## BUG-052：`runs` 的值不是数字
+
+    ```python
+    return int((_load().get("runs") or {}).get(name, 0))    # "abc" -> ValueError
+    ```
+
+    **而 `free_left` / `cost_for_next` / `can_run` 全都调 `used()`** ——
+    一个坏值让**整份周本判断**崩掉，traceback 里还看不出是哪个字段。
+
+    ## 现在的语义（两种坏法**不一样**，故意的）
+
+    | 坏法 | 处理 | 为什么 |
+    |---|---|---|
+    | 顶层不是 dict | 当作「本周没记录」+ 警告 | 那只是**缓存**，重建就行 |
+    | `runs` 的值不是数字 | **返回 -1**（不知道）-> `can_run` **拒绝** | **次数是有限资源**，不知道就不能放行 |
+
+    和 `farm_log.count_today_safe()` 是同一套「-1 = 不知道」的语义。
+    """
+
+    def _with(self, payload):
+        import pathlib
+        import sys
+        import tempfile
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import weekly
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="wk_")) / "weekly_farm.json"
+        tmp.write_text(payload, encoding="utf-8")
+        return weekly, tmp
+
+    def test_non_dict_does_not_crash(self):
+        for payload in ("[1,2,3]", '"abc"', "42", "null"):
+            w, tmp = self._with(payload)
+            orig = w.STORE
+            try:
+                w.STORE = tmp
+                # 三个入口都不能抛
+                u = w.used("恶名狩猎")
+                w.free_left("恶名狩猎")
+                w.cost_for_next("恶名狩猎")
+                w.can_run("恶名狩猎")
+                self.assertIsInstance(u, int, "used 该返回 int")
+            except Exception as e:
+                self.fail(f"顶层是 {payload!r} 时崩了：{type(e).__name__}: {e}")
+            finally:
+                w.STORE = orig
+                import shutil
+                shutil.rmtree(tmp.parent, ignore_errors=True)
+
+    def test_non_numeric_count_blocks_instead_of_crashing(self):
+        """`runs` 的值坏 -> `used` 返回 -1 -> `can_run` **拒绝**。"""
+        # **不能用 `w._week_key()`** —— 参数先求值，那时 `w` 还没绑上
+        # （第一版就这么写的，`UnboundLocalError: cannot access local variable 'w'`）。
+        import sys as _s
+        import pathlib as _pl
+        _s.path.insert(0, str(_pl.Path(__file__).resolve().parent.parent))
+        from core import weekly as _W
+        w, tmp = self._with(
+            '{"week": "%s", "runs": {"恶名狩猎": "abc"}}' % _W._week_key())
+        orig = w.STORE
+        try:
+            w.STORE = tmp
+            self.assertEqual(w.used("恶名狩猎"), -1,
+                             "坏值应该返回 -1（不知道），不能崩也不能当 0")
+            ok, why = w.can_run("恶名狩猎")
+            self.assertFalse(ok,
+                             "记录坏了还放行 —— 会去刷已经用完的周本")
+            self.assertTrue(why, "拒绝时要给出原因")
+        finally:
+            w.STORE = orig
+            import shutil
+            shutil.rmtree(tmp.parent, ignore_errors=True)
+
+    def test_normal_value_still_works(self):
+        import sys as _s2
+        import pathlib as _pl2
+        _s2.path.insert(0, str(_pl2.Path(__file__).resolve().parent.parent))
+        from core import weekly as _W2
+        w, tmp = self._with(
+            '{"week": "%s", "runs": {"恶名狩猎": 2}}' % _W2._week_key())
+        orig = w.STORE
+        try:
+            w.STORE = tmp
+            self.assertEqual(w.used("恶名狩猎"), 2)
+            self.assertEqual(w.free_left("恶名狩猎"), 1)
+            ok, _ = w.can_run("恶名狩猎")
+            self.assertTrue(ok, "正常数据不该被拦")
+        finally:
+            w.STORE = orig
+            import shutil
+            shutil.rmtree(tmp.parent, ignore_errors=True)
