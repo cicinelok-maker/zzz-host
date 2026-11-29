@@ -29,17 +29,7 @@ PY = one_dragon_python()
 #
 # 其它 4 个会起子进程的工具（`zzz_daily` / `zzz_disc_daily` /
 # `zzz_farm_plan` / `zzz_grind`）都有这个守卫，只有 `smoke_test` 漏了。
-if not PY:
-    print("=" * 66)
-    print("✘ 没找到 OneDragon 自带的 python.exe")
-    print("  smoke_test 要在 OneDragon 的环境里跑子进程，没有它就什么都验不了。")
-    print()
-    print("  怎么办：")
-    print("    1) python tools/check_config.py        # 看它报什么")
-    print("    2) 在 paths.json 里配 one_dragon_home / zzz_python")
-    print("    3) 或者设环境变量 ONE_DRAGON_HOME")
-    print("=" * 66)
-    raise SystemExit(2)
+
 # **必须叠加在系统环境之上，不能替换**（BUG-167）。
 #
 # `one_dragon_env()` 只返回 2 个键（PYTHONPATH / PYTHONIOENCODING），
@@ -84,6 +74,27 @@ _ap = _Parser(
 _ap.add_argument("--only", default="", metavar="子串",
                  help="只跑文件名含这个子串的工具（例如 --only zzz_cost）")
 _args = _ap.parse_args()
+
+
+# **OneDragon 检查放在 `parse_args()` 之后**（2026-11-29，CI 实测）。
+#
+# 原来它在 argparse **前面** —— 于是「没有 OneDragon 的机器」上
+# `python tools/smoke_test.py --help` **直接 exit 2**：
+# 帮你看参数的唯一入口，反而要你先装 283 MB 的 OneDragon。
+# `test_help_zero_side_effects` 在 CI 上红就是因为这个。
+#
+# 现在：`--help` 先正常打印并 exit 0；**真要去跑工具时**才检查 OneDragon。
+if not PY:
+    print("=" * 66)
+    print("✘ 没找到 OneDragon 自带的 python.exe")
+    print("  smoke_test 要在 OneDragon 的环境里跑子进程，没有它就什么都验不了。")
+    print()
+    print("  怎么办：")
+    print("    1) python tools/check_config.py        # 看它报什么")
+    print("    2) 在 paths.json 里配 one_dragon_home / zzz_python")
+    print("    3) 或者设环境变量 ONE_DRAGON_HOME")
+    print("=" * 66)
+    raise SystemExit(2)
 
 # `--only` **真的生效**，不是写在 help 里好看 —— 否则又是一处「help 说谎」。
 if _args.only:

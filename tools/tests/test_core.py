@@ -10645,6 +10645,24 @@ class TestDocCharacterCountMatches(unittest.TestCase):
         meta = root / "tools" / "disc_meta.json"
         if not meta.exists():
             self.skipTest("发布集里没有 disc_meta.json")
+        # **没有 OneDragon 的机器上这条验不了**（2026-11-29，CI 实测）。
+        #
+        # 这条测的是「disc_meta 坏了要报出来，别崩、别打 ✔」。
+        # 但 `check_config` 在**没有 OneDragon** 的机器上会更早退出
+        # （它先报「找不到 OneDragon」），根本走不到 disc_meta 那一步 ——
+        # 输出里当然没有 `disc_meta`。
+        #
+        # 那不是代码错了，是**这条测试对环境的假设太强**。
+        # CI runner 上没有 OneDragon（283 MB，不可能装），所以这里要 skip。
+        sys_path_root = root / "tools"
+        if str(sys_path_root) not in sys.path:
+            sys.path.insert(0, str(sys_path_root))
+        try:
+            from core.paths import one_dragon_home as _odh
+            if not _odh():
+                self.skipTest("这台机器没有 OneDragon —— check_config 会更早退出")
+        except Exception:
+            self.skipTest("探测不到 OneDragon —— check_config 会更早退出")
         real = len(json.loads(meta.read_text(encoding="utf-8")).get("角色") or {})
         bad = []
         for name in ("README.md", "INSTALL.md"):

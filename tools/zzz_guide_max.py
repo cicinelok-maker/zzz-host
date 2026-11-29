@@ -57,7 +57,31 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import cv2
+# **`cv2` 必须懒加载**（2026-11-29，CI 实测）。
+#
+# 原来这里是模块顶层 `import cv2` —— 而 CI 只装 numpy / Pillow，
+# 于是 `python tools/zzz_guide_max.py --help` **都跑不了**（exit 1）。
+# `test_help_zero_side_effects` 因此在 CI 上红。
+#
+# `cv2` 只在 `_patch_signature()` 里做一次灰度转换用得上，
+# 一个 `--help` 完全不需要它。
+_cv2_mod = None
+
+
+def _cv2():
+    """懒加载 opencv。第一次真要做图像处理时才 import。"""
+    global _cv2_mod
+    if _cv2_mod is None:
+        try:
+            import cv2 as _m
+        except Exception as _e:
+            raise RuntimeError(
+                "这台机器没有 opencv（`pip install opencv-python`）。\n"
+                f"  原因：{type(_e).__name__}: {_e}\n"
+                "  `zzz_guide_max` 的图块比对要用它；纯 `--help` / 静态检查不需要。"
+            ) from _e
+        _cv2_mod = _m
+    return _cv2_mod
 import numpy as np
 from core.cli import Parser as _Parser  # noqa: E402  —— 参数错误 exit 9（BUG-220）
 
@@ -86,7 +110,7 @@ def thumb_x(vs, y: int) -> tuple[int, float, float]:
     if y1 <= y0 or x1 <= x0:
         return -1, 0.0, 0.0
     patch = img[y0:y1, x0:x1]
-    gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gray = _cv2().cvtColor(patch, _cv2().COLOR_BGR2GRAY).astype(np.float32)
     col = gray.mean(axis=0)
     idx = int(np.argmax(col))
     return x0 + idx, float(col.max()), float(np.median(col))
