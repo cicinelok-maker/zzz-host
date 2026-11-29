@@ -12381,3 +12381,108 @@ class TestAscendPanelConvention(unittest.TestCase):
 
     def test_unreadable(self):
         self.assertEqual(self._read("职级晋升 什么都没有"), (-1, -1))
+
+class TestNoScreenReliesOnFingerprintOnly(unittest.TestCase):
+    """没有任何界面可以**只靠指纹**被认出来（BUG-252 那类的系统化守卫）。
+
+    ## 为什么
+
+    `describe()` 有两条路：**文字锚点**（`anchors.py`，进 git）
+    和**指纹**（`state/fingerprints.json`，**gitignore**）。
+
+    指纹那条在作者机器上永远有，所以「看起来能用」——
+    而**干净克隆上它不存在**。
+
+    我踩过一次（`音擎强化面板`）：锚点**写了**，但只认「改装」那一副面孔，
+    真正的强化面板一个锚点都不命中，`describe()` 能说出名字**全靠指纹**。
+    **「锚点存在」不等于「锚点匹配得上真实画面」。**
+
+    ## 这条测试能查什么、不能查什么
+
+    ✅ 能查：**有指纹、但压根没有同名锚点**的界面 —— 那是铁定靠指纹的。
+    ❌ 查不了：锚点存在但匹配不上（那需要真机逐个截图验证）。
+
+    所以这条测试只能挡住**一半**，但那一半是能自动挡的。
+    """
+
+    #: 允许「只有指纹」的 —— 它们**本来就不是屏幕**（路由节点）。
+    ROUTING_ONLY = {"音擎详情"}
+
+    def test_no_fingerprint_only_screen(self):
+        import json
+        import pathlib
+        import sys
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        fp = root / "state" / "fingerprints.json"
+        if not fp.exists():
+            self.skipTest("没有指纹文件（干净机器上本来就没有）")
+        sys.path.insert(0, str(root / "tools"))
+        from core.anchors import ANCHORS
+        names = {a.name for a in ANCHORS}
+        try:
+            d = json.loads(fp.read_text(encoding="utf-8"))
+        except Exception:
+            self.skipTest("指纹文件读不了")
+        if not isinstance(d, dict):
+            self.skipTest("指纹文件格式不认识")
+        only_fp = sorted(set(d) - names - self.ROUTING_ONLY)
+        self.assertEqual(only_fp, [],
+                         f"这些界面**只有指纹认得、没有文字锚点**：{only_fp}\n"
+                         f"指纹是 gitignore 的 —— 干净机器上它们就是「未知界面」。\n"
+                         f"补法：真机导航过去，抓常驻文字，在 `anchors.py` 加一条。")
+
+
+class TestGapReturnsToWorld(unittest.TestCase):
+    """`zzz_gap` 读完缺口必须**把游戏送回大世界**（2026-11-29 实测）。
+
+    ## 病
+
+    `plan()` 建了 `Ui` 并 `start()`，然后从 **5 个返回点**离开 ——
+    **一个都没 `ui.stop()`、也没回大世界**。
+
+    实测后果：`zzz_gap 凯撒` 之后紧接着 `zzz_level up --agent 凯撒`：
+
+        [recovery] 回大世界失败（当前界面：养成指南）
+        ... 443 秒后 ... 「读不到材料数量」
+
+    **它借了「养成指南」这一屏却没还。**
+
+    ## 现在
+
+    `plan()` 是包装层：`try: return _plan_inner(...)` /
+    `finally: _leave_to_world(ui)`。真机验证：跑完 `describe()` = 「世界」。
+    """
+
+    def test_plan_wraps_with_finally(self):
+        import ast
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "zzz_gap.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        fn = next((n for n in tree.body
+                   if isinstance(n, ast.FunctionDef) and n.name == "plan"), None)
+        self.assertIsNotNone(fn, "找不到 plan()")
+        has_try = any(isinstance(n, ast.Try) for n in ast.walk(fn))
+        self.assertTrue(has_try,
+                        "plan() 里没有 try/finally —— 收尾会漏在异常路径上")
+        names = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name)}
+        self.assertIn("_leave_to_world", names | {a.attr for a in ast.walk(fn)
+                                                 if isinstance(a, ast.Attribute)},
+                      "plan() 没有调用 _leave_to_world —— 读完不还界面")
+
+    def test_leave_helper_exists(self):
+        """**用 AST 查，不用源码字面量断言**（别涨 `TestSubstringAssertionRatchet`）。"""
+        import ast
+        import pathlib
+        tree = ast.parse((pathlib.Path(__file__).resolve().parent.parent
+                          / "zzz_gap.py").read_text(encoding="utf-8"))
+        fn = next((n for n in ast.walk(tree)
+                   if isinstance(n, ast.FunctionDef)
+                   and n.name == "_leave_to_world"), None)
+        self.assertIsNotNone(fn, "没有 _leave_to_world() —— 读完不还界面")
+        # 函数里必须真的调用 `ui.stop()`（不是只写了注释）
+        calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call)]
+        stops = [c for c in calls
+                 if isinstance(c.func, ast.Attribute) and c.func.attr == "stop"]
+        self.assertTrue(stops,
+                        "_leave_to_world() 里没调 `.stop()` —— 单实例锁会留着")

@@ -350,14 +350,61 @@ def where_to_farm(mat: str, role: str = "", attr: str = "") -> dict | None:
     return None
 
 
+def _leave_to_world(ui) -> None:
+    """**把游戏送回大世界**，然后停掉 Ui。尽力而为，失败不抛。
+
+    ## 为什么必须有这一步（2026-11-29 实测）
+
+    这个工具要读「养成指南」，而**养成指南是主菜单深处的一个面板**。
+    读完如果不管，游戏就停在那一屏 —— 下一个工具会：
+
+        [recovery] 回大世界失败（当前界面：养成指南）
+
+    实测：`zzz_gap 凯撒` 之后紧接着 `zzz_level up --agent 凯撒`，
+    它花了 **443 秒**在恢复上，最后报「读不到材料数量」。
+
+    **责任在 `zzz_gap`** —— 它借了游戏的界面却没还。
+    """
+    try:
+        from core import anchors as _A
+        from core.machine import Machine as _M
+        cur = _A.describe(ui.vs)
+        if cur in ("世界", "装备页"):
+            return
+        if _M(ui, verbose=False).go_to("世界"):
+            print(f"  （已把游戏送回大世界，原来停在「{cur}」）")
+        else:
+            print(f"  ⚠ 没能回到大世界（当前「{_A.describe(ui.vs)}」）"
+                  f"—— 下一个工具可能要自己恢复")
+    except Exception as e:
+        print(f"  ⚠ 收尾时出错：{type(e).__name__}: {e}")
+    finally:
+        try:
+            ui.stop()
+        except Exception:
+            pass
+
+
 def plan(agent: str) -> dict:
-    """读游戏里的缺口 → 排副本 → 出计划。"""
-    import zzz_guide
+    """读游戏里的缺口 → 排副本 → 出计划。
+
+    **读完一定把游戏送回大世界**（`_leave_to_world`，走 try/finally）——
+    原来它借了「养成指南」这一屏却从 5 个返回点都不还。
+    """
     from core import Vision, Input, Ui
 
     vs, inp = Vision(), Input()
     ui = Ui(vs, inp)
     ui.start()
+    try:
+        return _plan_inner(ui, agent)
+    finally:
+        _leave_to_world(ui)
+
+
+def _plan_inner(ui, agent: str) -> dict:
+    """`plan()` 的内层 —— **调用方保证 ui 已经 start()，且会负责收尾**。"""
+    import zzz_guide
 
     role, attr = _agent_role_attr(agent)
 
