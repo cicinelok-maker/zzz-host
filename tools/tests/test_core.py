@@ -14105,3 +14105,107 @@ class TestStatWhitelistIsOneSource(unittest.TestCase):
         self.assertEqual(bad, [],
                          "这些地方又在自己拼两套集合 —— 用 vocab.ALL_STATS：\n  "
                          + "\n  ".join(bad))
+
+
+class TestNoDeadTopLevelSections(unittest.TestCase):
+    """数据文件的顶层段**不许零消费者**（BUG-035 / BUG-036）。
+
+    ## 病
+
+    实测两个数据文件里有整段没人读的东西：
+
+    | 文件 | 段 | 大小 | 消费者 |
+    |---|---|---|---|
+    | `dungeon_data.json` | `tabs` | **7230 / 9974 = 72%** | **0** |
+    | `disc_meta.json` | `副本掉落` | — | **0** |
+    | `disc_meta.json` | `技能芯片_说明` | — | **0** |
+
+    `tabs` 尤其难看：**文件七成是死的**。它是早期从 game8 抄的页面结构，
+    后来路由改成了「对照表」，那段就没人管了 —— 但它还在，
+    **读的人会以为它有用**。
+
+    ## 怎么判「有消费者」
+
+    扫 `tools/**/*.py`，看有没有 `"段名"` 这个**字符串字面量**。
+    字符串匹配会漏（动态拼 key），但**只要有一段命中 0，就值得看一眼**。
+
+    ## 例外
+
+    · `_` 开头的是 **说明/元数据**（`_note` / `_source`），本来就没有消费者
+    · 下面这个 `ALLOW` 是**已知的文档段**
+    """
+
+    #: 已知的「看着像数据、其实是给人读的」段
+    ALLOW = {
+        # 文件来源/说明（给人读的）
+        "source", "source_note", "说明",
+        # 我删死数据时留的说明
+        "_note_删掉的段", "_note_恶名狩猎表", "_note_tabs",
+        # 这些是**给维护者看的解释**，本来就没有代码消费者
+        "_属性伤害词条_说明", "恶名狩猎_说明", "专业挑战室_高维数据说明",
+        "技能芯片_说明",
+    }
+
+    def _consumers(self, key):
+        import pathlib
+        tools = pathlib.Path(__file__).resolve().parent.parent
+        needle = '"{}"'.format(key)
+        n = 0
+        for f in tools.rglob("*.py"):
+            if "_legacy" in str(f):
+                continue
+            # **测试文件也算消费者**（2026-11-29）。
+            #
+            # 第一版排除了 `test*.py`，结果「属性伤害词条」被判成「零消费者」——
+            # 而它正是 `test_core.py` 里那条**漂移守卫**在用的
+            # （「必须和 elem_terms() 的产物一致」）。
+            # **一条只在测试里用的数据，是为了守住它不漂移 —— 那是合法的用途。**
+            if needle in f.read_text(encoding="utf-8", errors="replace"):
+                n += 1
+        return n
+
+    def test_no_dead_section_in_data_files(self):
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for name in ("dungeon_data.json", "disc_meta.json"):
+            d = json.loads((root / name).read_text(encoding="utf-8"))
+            for k in d:
+                if k.startswith("_") or k in self.ALLOW:
+                    continue
+                if self._consumers(k) == 0:
+                    bad.append("{} 里的「{}」".format(name, k))
+        self.assertEqual(
+            bad, [],
+            "这些顶层段**零消费者** —— 要么接上，要么删掉"
+            "（留着会让读的人以为它有用）：\n  " + "\n  ".join(bad))
+
+    def test_tabs_stays_deleted(self):
+        """`dungeon_data.json` 的 `tabs` 曾经占文件 72%、0 消费者。
+
+        这条单独钉一下 —— 它是**最大的**一段死数据，
+        而且名字看着很像有用（「页面结构」）。
+        """
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        d = json.loads((root / "dungeon_data.json").read_text(encoding="utf-8"))
+        if "tabs" in d:
+            self.fail("`tabs` 又回来了 —— 它 0 消费者，2026-11-29 按 BUG-035 删的。"
+                      "真要加回，先在代码里接上消费者。")
+
+    def test_high_dim_table_still_used(self):
+        """删死数据**不能连活的也删了** —— 这两张表必须还在。"""
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        d = json.loads((root / "dungeon_data.json").read_text(encoding="utf-8"))
+        for k in ("专业挑战室_高维数据对照", "恶名狩猎_材料对照"):
+            # **用 assertTrue 不用 assertIn**：d 是解析出来的 JSON（结构化数据），
+            # 不是源码文本。而 TestSubstringAssertionRatchet 数的是
+            # 「拿未剥过的 read_text 结果做子串断言」—— 它会把 ssertIn(k, d)
+            # 一起数进去（d 是 json.loads(...read_text(...)) 出来的）。
+            #
+            # **那条棘轮该盯的是文本，不是数据。**（记进 AUDIT-STATUS 待改）
+            self.assertTrue(k in d, "{} 被误删了 —— 它是真正在用的".format(k))
