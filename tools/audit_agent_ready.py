@@ -122,21 +122,109 @@ print(f"  有 return 数字的工具：{len(codes)} 个")
 
 print()
 print("=" * 78)
+print("=" * 78)
 print("③ 中间产物（状态契约）")
 print("=" * 78)
-STATE = BASE / "state"
-if STATE.exists():
-    for f in sorted(STATE.glob("*.json")):
-        try:
-            d = json.loads(f.read_text(encoding="utf-8"))
-            if isinstance(d, dict):
-                print(f"  {f.name:<28} dict  keys={list(d.keys())[:5]}")
-            elif isinstance(d, list):
-                k = list(d[0].keys())[:6] if d and isinstance(d[0], dict) else "?"
-                print(f"  {f.name:<28} list[{len(d)}] 项字段={k}")
-        except Exception:
-            print(f"  {f.name:<28} 读不了")
 
+# **按 `tools.json` 的 `state_schema` 校验**（BUG-133③，2026-11-30）。
+#
+# 原来这里只是**列出每个 state 文件的 keys** ——
+# `{"total": 1}` 和 `{"total":1,"blue_total":4,...}` 在输出上**长得差不多**，
+# 而 `state_schema` 就写着「这个文件该有哪些字段」。
+#
+# 现在分三段：
+#   A 登记了但磁盘上没有的（除了 `<agent>` 这类模板）
+#   B 磁盘上有、但 `state_schema` 没登记的（新产物没登记）
+#   C 登记过的文件，**缺字段**的
+
+import json as _json
+import re as _re
+
+STATE = BASE / "state"
+_schema = {}
+try:
+    _m = _json.loads((BASE / "tools.json").read_text(encoding="utf-8"))
+    _schema = _m.get("state_schema") or {}
+except Exception as e:
+    print(f"  ⚠ 读不到 tools.json.state_schema：{e}")
+
+# 模板名里的 `_<agent>` / `_<name>` 不是字面文件名
+def _is_template(key: str) -> bool:
+    return bool(_re.search(r"<[^>]+>", key))
+
+
+def _matches_template(name: str) -> bool:
+    """`status_佩洛伊斯.json` 能不能被 `status_<agent>.json` 覆盖。
+
+    **我第一版做的是字面名比对** —— 于是 `status_佩洛伊斯.json` /
+    `core_status_佩洛伊斯.json` / `status_丽娜.json` 全被报成
+    「磁盘上有、但 state_schema 没登记」——
+
+    **而那 7 个恰好是模板覆盖的**。`state_schema` 里写的就是
+    `state/status_<agent>.json` 这种**模板**，不是字面文件名。
+
+    （这条和 P3 的 BUG-040「把模板当字面名去比」是**同一个坑**，
+    我自己又踩了一次。）
+    """
+    for k in _declared:
+        if "<" not in k:
+            continue
+        pat = "^" + _re.sub(r"<[^>]+>", ".*", k) + "$"
+        if _re.fullmatch(pat, name):
+            return True
+    return False
+
+_declared = {k.split("/", 1)[-1]: v for k, v in _schema.items()}
+_on_disk = {f.name for f in STATE.glob("*.json")} if STATE.exists() else set()
+
+print()
+print("  A 登记了但磁盘上没有：")
+_avail = sorted(n for n in _declared if n in _on_disk)
+_missing = sorted(n for n in _declared
+                  if n not in _on_disk and not _is_template(n))
+if _missing:
+    for n in _missing:
+        print(f"    · {n}")
+    print(f"    （{len(_missing)} 个 —— 还没跑过生成它的工具，不算错）")
+else:
+    print("    ✔ 没有（模板占位的不算）")
+
+print()
+print("  B 磁盘上有、但 state_schema 没登记：")
+_undeclared = sorted(n for n in (_on_disk - set(_declared))
+                     if not _matches_template(n))
+if _undeclared:
+    for n in _undeclared:
+        print(f"    · {n}")
+    print(f"    （{len(_undeclared)} 个 —— 新产物，记得补进 tools.json）")
+else:
+    print("    ✔ 没有")
+
+print()
+print("  C 登记过的文件缺字段：")
+_bad = []
+for name in _avail:
+    want = _declared.get(name) or []
+    if not isinstance(want, list):
+        continue
+    try:
+        d = _json.loads((STATE / name).read_text(encoding="utf-8"))
+    except Exception:
+        print(f"    ✘ {name}  读不了（JSON 坏了）")
+        _bad.append(name)
+        continue
+    if not isinstance(d, dict):
+        print(f"    ⚠ {name}  顶层不是对象（是 {type(d).__name__}）—— 字段契约不适用")
+        continue
+    miss = [k for k in want if k not in d]
+    if miss:
+        print(f"    ✘ {name}  缺 {miss}")
+        _bad.append(name)
+if not _bad:
+    print("    ✔ 没有")
+elif STATE.exists():
+    print()
+    print(f"  **{len(_bad)} 个文件的字段和契约不符** —— 重跑生成它们的工具。")
 print()
 print("=" * 78)
 print("④ 有没有机器可读的能力清单")
