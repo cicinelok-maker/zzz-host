@@ -324,8 +324,23 @@ def main() -> int:
     ctx.init()
     factory = ChargePlanAppFactory(ctx)
     cfg = factory.create_config(args.instance, GROUP)
-    cfg.plan_list.clear()
+    # **不清空 OneDragon 里已有的计划**（BUG-127，2026-11-29）。
+    #
+    # 原来第一行就是 `cfg.plan_list.clear()` ——
+    # **用户手工配好的体力计划被整段抹掉**，然后写进我们这条。
+    # 用户以为只是「补一次材料」，回来发现自己的计划没了。
+    #
+    # 现在：**只补不存在的**（按 `(类别, 任务类型)` 去重）。
+    # 已存在的原样保留 —— 那是用户自己的配置。
+    _existing = set()
+    for _it in (cfg.plan_list or []):
+        _existing.add((getattr(_it, "category_name", ""),
+                       getattr(_it, "mission_type_name", "")))
+    _added, _skipped = [], []
     for cat, name, n in plans:
+        if (cat, name) in _existing:
+            _skipped.append((cat, name))
+            continue
         cfg.add_plan(ChargePlanItem(
             tab_name="训练",
             category_name=cat,
@@ -338,11 +353,28 @@ def main() -> int:
             auto_battle_config="全配队通用",
             predefined_team_idx=0,
         ))
+        _added.append((cat, name))
+    if _skipped:
+        print()
+        print(f"  · 已有 {len(_skipped)} 条同名计划，**保持原样没动**：")
+        for _c, _m in _skipped:
+            print(f"      {_c} · {_m}")
+    if _added:
+        print()
+        print(f"  + 新增 {len(_added)} 条：")
+        for _c, _m in _added:
+            print(f"      {_c} · {_m}")
     try:
         # 默认不循环：--times N 就是刷 N 次，刷完停。
         # 之前写死 True，导致 --times 1 也会把电量全跑光（实测 240 → 0）。
         cfg.loop = bool(getattr(args, "loop", False))
-        cfg.daily_reset_plan_times = True
+        # **不动 `daily_reset_plan_times`**（BUG-127，2026-11-29）。
+        #
+        # 原来无条件 `= True` —— 那意思是「**每天重置计划次数**」，
+        # 于是「补一次材料」变成了「**天天刷同一个本**」，而且用户不知道。
+        #
+        # 这个开关是用户自己的**长期策略**，不该被一次补材料改掉。
+        # 想改就自己去 OneDragon 里改。
     except Exception:
         pass
     cfg.save()

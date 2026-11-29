@@ -4093,35 +4093,58 @@ class TestPlanOnlyTouchesNothing(unittest.TestCase):
     def test_plan_only_returns_before_clear(self):
         import ast as _ast
         tree = _ast.parse(self._src())
-        # 找 cfg.plan_list.clear() 那一行
+        # **两个危险调用都不许存在**（BUG-127，2026-11-29）。
+        #
+        # 原来这里是「找 `clear()` 那一行，断言 `--plan-only` 的 return 在它之前」
+        # —— **钉的是实现**。现在 `clear()` 整个删了，那个断言也就没意义了。
+        #
+        # 改成断言「这两个调用**不存在**」：
+        #   · `cfg.plan_list.clear()`          -> 抹掉用户手工配的计划
+        #   · `daily_reset_plan_times = True`  -> 变成「天天刷同一个本」
         clear_line = None
+        reset_line = None
         for node in _ast.walk(tree):
             if (isinstance(node, _ast.Call)
-                    and getattr(node.func, "attr", None) == "clear"):
-                obj = _ast.unparse(node.func.value)
-                if "plan_list" in obj:
-                    clear_line = node.lineno
-                    break
-        self.assertIsNotNone(clear_line, "找不到 cfg.plan_list.clear()")
+                    and getattr(node.func, "attr", None) == "clear"
+                    and "plan_list" in _ast.unparse(node.func.value)):
+                clear_line = node.lineno
+            if isinstance(node, _ast.Assign):
+                for t in node.targets:
+                    if "daily_reset_plan_times" in _ast.unparse(t) \
+                            and _ast.unparse(node.value) == "True":
+                        reset_line = node.lineno
+        self.assertIsNone(
+            clear_line,
+            f"`plan_list.clear()` 又回来了（L{clear_line}）—— "
+            f"会抹掉用户自己的计划。要加新条目就 append，别清空。")
+        self.assertIsNone(
+            reset_line,
+            f"`daily_reset_plan_times = True` 又回来了（L{reset_line}）—— "
+            f"那是用户自己的长期策略，一次补材料不该改它")
 
-        # 找 plan_only 的 early return：`if ... plan_only ...: return`
+        # `--plan-only` 的 early return 必须在 `cfg.save()` **之前**
         ret_line = None
         for node in _ast.walk(tree):
             if not isinstance(node, _ast.If):
                 continue
-            cond = _ast.unparse(node.test)
-            if "plan_only" in cond:
-                has_ret = any(isinstance(n, _ast.Return)
-                              for n in _ast.walk(node))
-                if has_ret:
-                    ret_line = node.lineno
-                    break
-        self.assertIsNotNone(ret_line,
-                             "找不到 --plan-only 的提前返回")
-        self.assertLess(ret_line, clear_line,
+            if "plan_only" not in _ast.unparse(node.test):
+                continue
+            if any(isinstance(n, _ast.Return) for n in _ast.walk(node)):
+                ret_line = node.lineno
+                break
+        self.assertIsNotNone(ret_line, "找不到 --plan-only 的提前返回")
+
+        save_line = None
+        for node in _ast.walk(tree):
+            if (isinstance(node, _ast.Call)
+                    and getattr(node.func, "attr", None) == "save"):
+                save_line = node.lineno
+                break
+        self.assertIsNotNone(save_line, "找不到 cfg.save()")
+        self.assertLess(ret_line, save_line,
                         f"plan_only 的返回在 L{ret_line}，"
-                        f"但 cfg.plan_list.clear() 在 L{clear_line} —— "
-                        f"「只出计划」还是会清空用户的配置")
+                        f"但 cfg.save() 在 L{save_line} —— "
+                        f"「只出计划」还是会写配置")
 
     def test_plan_only_message_says_untouched(self):
         """提示要说清「没改配置」—— 否则用户不知道该不该放心。"""
