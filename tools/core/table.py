@@ -78,7 +78,13 @@ def render(headers, rows, aligns=None, gap: int = 1) -> list[str]:
         for i in range(n):
             cell = r[i] if i < len(r) else ""
             parts.append(pad(cell, widths[i], aligns[i]))
-        out.append((" " * gap).join(parts).rstrip())
+        line = (" " * gap).join(parts)
+        out.append(line.rstrip())
         if ri == 0:
-            out.append(("-" * len(" ".join(parts)))[:len(" ".join(parts))])
+            # **分隔线要按「显示宽度」画，不是字符数**（BUG-054，2026-11-29）。
+            #
+            # 原来 `"-" * len(" ".join(parts))` —— 而「角色 等级」是 **5 个字符**、
+            # **显示宽度 13**。于是分隔线只有 9 个横线，比表头短一截，
+            # 中文表头**必短**。`disp_width` 就在上面，却没用在这里。
+            out.append("-" * disp_width(line))
     return out

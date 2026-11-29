@@ -13746,3 +13746,73 @@ class TestAgentPlanDoesNotLie(unittest.TestCase):
             self.assertTrue(any(r.value.value != 0 for r in rets),
                             "verify 失败的分支 return 了 0")
         self.assertTrue(found, "main() 里找不到调用 verify 的 if")
+
+
+class TestTableDisplayWidth(unittest.TestCase):
+    """`core/table` 按**显示宽度**对齐中文（BUG-101 点名的零覆盖模块）。
+
+    ## 为什么这个模块存在（BUG-155）
+
+    中文在等宽终端里**占两列**，而 `str.ljust` 按**字符数**补 ——
+    于是「佩洛伊斯」（4 字符 8 列）和「丽娜」（2 字符 4 列）
+    补到同样字符数之后**看起来是歪的**。
+
+    ## 这个模块一行测试都没有
+
+    审计用 `sys.settrace` 实测：`tools/core/` 47 个模块里 **7 个零覆盖**，
+    `table.py`（66 行）是其中之一 —— 但 `zzz_cost.py` **真的在用**它。
+
+    **没人测的代码不是「不需要测」，是「坏了没人知道」。**
+    """
+
+    def _t(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import table
+        return table
+
+    def test_cjk_counts_as_two_columns(self):
+        t = self._t()
+        self.assertEqual(t.disp_width("abc"), 3)
+        self.assertEqual(t.disp_width("佩洛伊斯"), 8, "4 个汉字应该占 8 列")
+        self.assertEqual(t.disp_width("丽娜"), 4)
+        self.assertEqual(t.disp_width(""), 0)
+        self.assertEqual(t.disp_width("a佩b"), 4, "混排：1 + 2 + 1")
+
+    def test_pad_aligns_by_display_width(self):
+        t = self._t()
+        for text in ("abc", "佩洛伊斯", "a佩", ""):
+            for width in (6, 10):
+                left = t.pad(text, width)
+                self.assertEqual(t.disp_width(left), max(width, t.disp_width(text)),
+                                 f"pad({text!r}, {width}) 之后显示宽度不对")
+
+    def test_render_separator_matches_header_width(self):
+        """分隔线的**显示宽度**要和表头一致（BUG-054）。
+
+        这条本来想写「每行显示宽度都相同」，写下去才发现**那条断言是错的** ——
+        `render` 每行末尾 `.rstrip()` 去掉了补位空格，短行的显示宽度自然更小。
+        **去尾空格是对的**（不然输出里全是看不见的空白），
+        所以真正该守的是：**分隔线要和表头一样宽**。
+
+        修前实测：`("-" * len("角色 等级"))` -> **9 个横线**，
+        而「角色 等级」的显示宽度是 **13** —— 中文表头必短。
+        """
+        t = self._t()
+        lines = t.render(("角色", "等级"), [("佩洛伊斯", "60"), ("丽娜", "1")])
+        self.assertGreaterEqual(len(lines), 3, "至少要有表头 + 2 行")
+        head_w = t.disp_width(lines[0])
+        self.assertEqual(t.disp_width(lines[1]), head_w,
+                         f"分隔线宽度 {t.disp_width(lines[1])} != 表头 {head_w}")
+        for x in lines[2:]:
+            self.assertLessEqual(t.disp_width(x), head_w,
+                                 f"数据行比表头宽：{x!r}")
+
+    def test_row_builds_one_line(self):
+        t = self._t()
+        line = t.row(("佩洛伊斯", 8), ("60", 4))
+        self.assertIn("佩洛伊斯", line)
+        self.assertIn("60", line)
+        # 两格加间隔，显示宽度应该 >= 8 + 4
+        self.assertGreaterEqual(t.disp_width(line), 12)
