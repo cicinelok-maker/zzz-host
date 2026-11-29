@@ -431,8 +431,18 @@ def _plan_inner(ui, agent: str) -> dict:
     except Exception:
         _want, _got = agent, _shown or ""
 
+    # **`_confirmed` 是「导航时确认过的角色名」**（BUG-108，2026-11-29）。
+    #
+    # 实测 `zzz_gap 佩洛伊斯 --json` 返回 `"角色": "算"` —— 而同一份日志里
+    # 明明写着「✔ 已切到「佩洛伊斯」」。原因：`角色` 取的是
+    # `read_detail_all()` 的 **OCR 反读**（L450），而导航那一步**已经知道**是谁了。
+    #
+    # **已经确认过的事实，不该再从画面反读一遍。** 反读会错，而且错了
+    # `ok: true` 还照给 —— 下游拿着「算」这个角色名去查表，全空。
+    _confirmed = ""
     if _got and (_got == _want or _want in _got or _got in _want):
         print(f"  面板确认是「{_shown}」")
+        _confirmed = _shown
     else:
         print(f"  面板当前是「{_shown or '读不到'}」，切到「{agent}」")
         if not zzz_guide.select_agent(ui, agent):
@@ -440,6 +450,20 @@ def _plan_inner(ui, agent: str) -> dict:
                     "error": (f"切不到「{agent}」（面板停在「{_shown or '读不到'}」）。\n"
                               f"  养成指南只覆盖当期有攻略的角色（约 46 个），"
                               f"这个角色可能没有官方攻略。")}
+        # **切完要确认**：不确认就往下走，等于赌「点中了对的那个」。
+        _after = zzz_guide.current_agent(ui)
+        try:
+            from core.agent_name import canonical_agent as _canon2
+            _ok_after = bool(_after) and _canon2(_after) == _want
+        except Exception:
+            _ok_after = bool(_after) and (_want in _after or _after in _want)
+        if not _ok_after:
+            return {"ok": False,
+                    "error": (f"点了「{agent}」但面板确认不了"
+                              f"（读到「{_after or '读不到'}」）。\n"
+                              f"  **不往下走了** —— 拿错角色的缺口去刷本是白烧电量。")}
+        print(f"  ✔ 已切到「{_after}」")
+        _confirmed = _after
         zzz_guide.switch_to_detail(ui)
 
     if not zzz_guide.switch_to_detail(ui):
@@ -447,7 +471,9 @@ def _plan_inner(ui, agent: str) -> dict:
 
     # **滚动读全** —— 一屏只放 1~2 节，不滚就读不到技能芯片（属性也就推不出）
     detail = zzz_guide.read_detail_all(ui)
-    got = detail.get("角色") or "?"
+    # **用导航时确认的名字，不用 OCR 反读的**（BUG-108）。
+    # 反读会把「佩洛伊斯」读成「算」—— 而 `ok: true` 照给，下游拿它查表全空。
+    got = _confirmed or detail.get("角色") or "?"
 
     # **优先用材料名反推定位/属性** —— 不依赖角色库
     _all_mats = []

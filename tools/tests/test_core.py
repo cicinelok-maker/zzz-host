@@ -13617,3 +13617,132 @@ class TestRegionConstantsNotCrossImported(unittest.TestCase):
         for nm in ("R_PANEL", "R_DETAIL"):
             self.assertIn(nm, dupes,
                           f"{nm} 不再有多个值了 —— 如果确实统一了，把这条测试删掉")
+
+
+class TestStatNameCorrection(unittest.TestCase):
+    """属性名要纠**一个字**的 OCR 抖动，但**歧义时不纠**（BUG-139）。
+
+    ## 病：抖一个字整条算 0
+
+    ```
+    stat_name_of("暴击卒 2.4%")  ->  "暴击卒"     # 原样返回
+    调用方查 STATS              ->  查不到
+    结果                        ->  **这条副词条不算**
+    ```
+
+    而 `_edit_distance` 这个原语**本来就有**（`core/agent_cfg.py:379` 拿它纠
+    **角色名**）—— 只是**没接到属性名这边**。
+    审计的话很准：「原来的修了但**同一个病换了位置**」。
+
+    ## 关键：宁可漏，不可错
+
+    「穿透率」和「穿透值」**编辑距离就是 1**。如果两个候选都在，
+    随便挑一个就是「把对的改成错的」。所以规则是：
+
+    · **唯一**候选 -> 纠
+    · **两个以上** -> **不纠**，原样返回
+    """
+
+    def _f(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.vocab import stat_name_of
+        return stat_name_of
+
+    def test_corrects_one_char_typo(self):
+        f = self._f()
+        self.assertEqual(f("暴击卒 2.4%"), "暴击率")
+        self.assertEqual(f("生命之 3.0%"), "生命值")
+
+    def test_leaves_correct_names_alone(self):
+        f = self._f()
+        for name in ("暴击率 2.4%", "攻击力 +18", "穿透率 8%"):
+            before = name.split(" ")[0].split("　")[0].replace("+", "").strip()
+            self.assertEqual(f(name), before.strip(),
+                             f"本来对的被改了：{name}")
+
+    def test_does_not_guess_when_ambiguous(self):
+        """「穿透辛」-> 「穿透率」和「穿透值」都距离 1 -> **不纠**。"""
+        f = self._f()
+        self.assertEqual(f("穿透辛 8%"), "穿透辛",
+                         "歧义时纠了 —— 那是把对的改成错的")
+
+    def test_far_names_untouched(self):
+        f = self._f()
+        self.assertEqual(f("完全不相干 1%"), "完全不相干")
+
+
+class TestAgentPlanDoesNotLie(unittest.TestCase):
+    """`zzz_agent_plan` 设目标失败时**不许报成功**（BUG-003）。
+
+    ## 病
+
+    `set_target()` 点完头像（`cy + AVATAR_DY`）之后**没有任何校验**，
+    直接找「设置为目标」。那次点偏了（网格滚动惯性、头像尺寸变化），
+    设成目标的就是**当前选中的另一个角色** —— 而工具会报「✔ 已设为 X」。
+
+    而 `main()` 里：
+
+    ```python
+    if verify(ui, agent):
+        print(f"✔ 特训目标已设为「{agent}」")
+    else:
+        print("⚠ 设置了但没能确认 —— 面板上没读到新目标名字")
+    ...
+    return 0          # <- 确认不了也返回 0
+    ```
+
+    ## 现在
+
+    · 点头像后 `vs.find(agent, (300,250,1200,360))` 复核，读不到就不往下
+    · `verify` 失败 **返回 6**（不再是 0）
+
+    这条测试守源码里的这两个约定（真机行为要真机验）。
+    """
+
+    def _src(self):
+        import ast
+        import pathlib
+        f = pathlib.Path(__file__).resolve().parent.parent / "zzz_agent_plan.py"
+        src = f.read_text(encoding="utf-8")
+        return src, ast.parse(src)
+
+    def test_avatar_click_is_verified(self):
+        src, _ = self._src()
+        i = src.find("inp.click(ax, ay")
+        self.assertGreater(i, 0, "找不到点头像那行")
+        after = src[i:i + 700]
+        self.assertIn("vs.find(agent", after,
+                      "点头像之后没有复核角色名 —— 点偏了会设错角色")
+
+    def test_verify_failure_returns_nonzero(self):
+        import ast
+        src, tree = self._src()
+        # 找 main() 里的 verify(...) 分支
+        fn = next((n for n in ast.walk(tree)
+                   if isinstance(n, ast.FunctionDef) and n.name == "main"), None)
+        self.assertIsNotNone(fn, "找不到 main()")
+        # 遍历 main 的 if 语句，找 test 里含 verify 的
+        found = False
+        for node in ast.walk(fn):
+            if not isinstance(node, ast.If):
+                continue
+            has_verify = any(isinstance(n, ast.Call)
+                             and isinstance(n.func, ast.Name)
+                             and n.func.id == "verify"
+                             for n in ast.walk(node.test))
+            if not has_verify:
+                continue
+            found = True
+            # orelse 必须包含 `return <非0>`
+            rets = [n for n in ast.walk(node)
+                    if isinstance(n, ast.Return) and n.value is not None
+                    and isinstance(n.value, ast.Constant)
+                    and isinstance(n.value.value, int)]
+            self.assertTrue(rets,
+                            "verify 失败的分支里没有 `return <非0>` —— "
+                            "确认不了也报成功，下一步会按错角色的缺口刷本")
+            self.assertTrue(any(r.value.value != 0 for r in rets),
+                            "verify 失败的分支 return 了 0")
+        self.assertTrue(found, "main() 里找不到调用 verify 的 if")

@@ -99,13 +99,47 @@ def _edit_distance(a: str, b: str) -> int:
 
 
 def stat_name_of(text: str) -> str:
-    """从「暴击卒 2.4%」里取出属性名部分「暴击卒」"""
+    """从「暴击卒 2.4%」里取出属性名，**并纠一个字的 OCR 抖动**（BUG-139）。
+
+    ## 原来不纠 —— 抖一个字整条算 0
+
+    ```
+    stat_name_of("暴击卒 2.4%")  ->  "暴击卒"     # 原样返回
+    调用方查 STATS              ->  查不到
+    结果                        ->  **这条副词条不算**
+    ```
+
+    而 `_edit_distance` 这个原语**本来就有**（`core/agent_cfg.py:379`
+    拿它纠**角色名**）—— 只是**没接到属性名这边**。
+    审计的话很准：「原来的修了但**同一个病换了位置**」。
+
+    ## 现在
+
+    不在 `STATS` 里时，找**编辑距离正好 1** 的候选：
+    · **只有一个** -> 纠（「暴击卒」-> 「暴击率」）
+    · **两个以上** -> **不纠**，原样返回
+
+    第二条是关键：「穿透率」和「穿透值」编辑距离就是 1 ——
+    两个候选都在时**瞎纠会更糟**（把对的改错）。宁可漏，不可错。
+
+    ## 为什么不一并去空格
+
+    空格是**分隔符**（「暴击率 +2.4%」里的 ` +`），上面那个循环已经在做这件事。
+    """
     t = (text or "").strip()
     for sep in (" +", " ", "　"):
         i = t.find(sep)
         if i > 0:
-            return t[:i]
-    return t
+            t = t[:i]
+            break
+    if not t or t in STATS:
+        return t
+    # 只在**唯一**候选时纠 —— 「穿透率/穿透值」这种互纠会更糟
+    try:
+        best = [n for n in STATS if _edit_distance(t, n) == 1]
+    except Exception:
+        return t
+    return best[0] if len(best) == 1 else t
 
 
 

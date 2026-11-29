@@ -206,6 +206,19 @@ def set_target(ui: Ui, agent: str) -> bool:
     inp.click(ax, ay, wait=2.2)
     vs.frame(force=True)
 
+    # **点完头像必须确认「点中的是它」**（BUG-003，2026-11-29）。
+    #
+    # 原来 `cy + AVATAR_DY` 点下去之后**没有任何校验**，直接找「设置为目标」。
+    # 只要那次点偏了（网格滚动的惯性、头像尺寸变化），
+    # 设成目标的就是**当前选中的另一个角色** —— 而工具会报「✔ 已设为 X」。
+    #
+    # 同文件 `go_to()` 对每一次点击都有 `vs.find` 复核，**这里没有**。
+    _sel = vs.find(agent, (300, 250, 1200, 360))
+    if not _sel:
+        print(f"  ✘ 点了头像但上方角色名里读不到「{agent}」—— **不往下设目标**")
+        print(f"     设错角色等于白跑一轮：材料按别人的缺口算。")
+        return False
+
     btn = vs.find("设置为目标", (900, 760, 1400, 900))
     if not btn:
         # **已经是目标了**：底部会显示「清除目标」而不是「设置为目标」。
@@ -671,7 +684,12 @@ def main() -> int:
         if verify(ui, agent):
             print(f"✔ 特训目标已设为「{agent}」")
         else:
-            print("⚠ 设置了但没能确认 —— 面板上没读到新目标名字")
+            # **没能确认就不能报成功**（BUG-003）。
+            # 原来只打一行 ⚠ 然后 `return 0` —— 调用方（和 agent 自己）
+            # 会以为设好了，接着按**这个角色的缺口**去刷本。
+            print("✘ 设置了但**没能确认** —— 面板上没读到新目标名字")
+            print("    不报成功：确认不了的设置等于没设，下一步会按错角色的缺口刷本。")
+            return 6
 
         if args.go is not None:
             return go_to(ui, args.go, allow_click=True)
