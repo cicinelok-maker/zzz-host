@@ -480,7 +480,14 @@ def _plan_inner(ui, agent: str) -> dict:
                               f"  **不往下走了** —— 拿错角色的缺口去刷本是白烧电量。")}
         print(f"  ✔ 已切到「{_after}」")
         _confirmed = _after
-        zzz_guide.switch_to_detail(ui)
+        # **这里不要再调一次**（BUG-091，2026-11-30）。
+        #
+        # 原来这里有一次 `switch_to_detail(ui)`（**返回值丢掉**），
+        # 下面（缩进 4 的）又有一次 `if not switch_to_detail(ui)`。
+        # 于是走这个分支时**连调两次** —— 第二次可能把已经切好的
+        # 明细页**顶回别的页**，然后下面那次判断就失败，报「切不到明细」。
+        #
+        # 切页面是幂等但**不是无害**的：它要点击、要等，还可能点到别的按钮。
 
     if not zzz_guide.switch_to_detail(ui):
         return {"ok": False, "error": "切不到养成材料明细"}
