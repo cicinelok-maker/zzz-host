@@ -211,7 +211,10 @@ def where_to_farm(mat: str, role: str = "", attr: str = "") -> dict | None:
         _key = m.split("：", 1)[-1].split(":", 1)[-1].strip()
         _boss = _hv.get(_key) or _hv.get(m)
         if _boss:
-            return {"副本": f"专业挑战室·{_boss}", "类型": "高维数据",
+            # **去掉书名号**（BUG-033，2026-11-29）。
+            # 对照表里写的是 `「空域戒戍者」`（带书名号），直接拼成
+            # `专业挑战室·「空域戒戍者」` —— **嵌套书名号**，游戏里点不中。
+            return {"副本": f"专业挑战室·{str(_boss).strip(chr(12300) + chr(12301))}", "类型": "高维数据",
                     "每次电量": 40, "每次产出": 5, "周本": False}
         # 表里没有 -> 落到下面标 `缺子名`，**不猜**
 
@@ -257,6 +260,16 @@ def where_to_farm(mat: str, role: str = "", attr: str = "") -> dict | None:
                                material=m)}
 
     # ---------- 音擎 ----------
+    # **「音擎经验」不是音擎组件**（BUG-080，2026-11-29）。
+    #
+    # 原来的条件是 `("组件" in m) or ("音擎" in m) or ...` ——
+    # 「音擎**经验**」里含「音擎」，于是被路由到「实战模拟室·音擎改装」，
+    # 而那个副本**不掉经验**。刷了等于白刷。
+    #
+    # 先排除「经验」，再匹配「组件/音擎」。
+    if "经验" in m:
+        return {"副本": "实战模拟室·角色经验", "类型": "角色经验",
+                "每次电量": RUN_BATTERY, "每次产出": PROD["角色经验"], "周本": False}
     if ("组件" in m) or ("音擎" in m) or m.endswith("模块"):
         from core.mission_map import mission_for as _mf
         return {"副本": "实战模拟室·音擎改装", "类型": "音擎组件",
@@ -320,7 +333,10 @@ def where_to_farm(mat: str, role: str = "", attr: str = "") -> dict | None:
         _key = m.split("：", 1)[-1].split(":", 1)[-1].strip()
         _boss = _hv.get(_key) or _hv.get(m)
         if _boss:
-            return {"副本": f"专业挑战室·{_boss}", "类型": "高维数据",
+            # **去掉书名号**（BUG-033，2026-11-29）。
+            # 对照表里写的是 `「空域戒戍者」`（带书名号），直接拼成
+            # `专业挑战室·「空域戒戍者」` —— **嵌套书名号**，游戏里点不中。
+            return {"副本": f"专业挑战室·{str(_boss).strip(chr(12300) + chr(12301))}", "类型": "高维数据",
                     "每次电量": 40, "每次产出": 5, "周本": False}
 
         # **这里只能给出「专业挑战室」这个大类，给不出具体是哪个挑战**。
@@ -513,6 +529,35 @@ def _plan_inner(ui, agent: str) -> dict:
                 "mission": w.get("mission") or "",
             })
 
+    # **同一副本的多个材料要合并**（BUG-109，2026-11-29）。
+    #
+    # 实测：「基础以太芯片 仍需 20」和「进阶以太芯片 仍需 23」都路由到
+    # **同一个副本**「实战模拟室·代理人技能」+ 同一个 mission。
+    # 原来每个材料一行，`总电量 = sum(每行电量)` —— **同一个副本被算了两遍**。
+    #
+    # 而刷一次那个副本**同时产出两种材料**。所以：
+    #   次数 = **取最大**（不是求和），材料名合并展示
+    #
+    # 这是「计划表电量虚高」的直接原因 —— 用户照它刷会发现电量根本用不完。
+    _merged: dict = {}
+    for r in rows:
+        key = (r["副本"], r.get("mission") or "")
+        if key not in _merged:
+            _merged[key] = dict(r)
+            _merged[key]["材料"] = [r["材料"]]
+            continue
+        m0 = _merged[key]
+        m0["材料"].append(r["材料"])
+        # 次数取最大：刷 N 次同时满足两者，不是 N+M 次
+        if r["次数"] > m0["次数"]:
+            m0["次数"] = r["次数"]
+            m0["电量"] = r["电量"]
+        m0["仍需"] = max(m0["仍需"], r["仍需"])
+    for r in _merged.values():
+        if isinstance(r["材料"], list):
+            r["材料"] = " / ".join(r["材料"])
+    rows = list(_merged.values())
+
     # 周本优先（次数有限），其次按电量从少到多
     rows.sort(key=lambda r: (not r["周本"], r["电量"]))
 
@@ -698,9 +743,34 @@ def main() -> int:
                          "不加就只刷不用 —— 材料躺在仓库里")
     args = ap.parse_args()
 
-    d = plan(args.agent)
+    # **`--json` 的 stdout 必须只有 JSON**（BUG-081，2026-11-29）。
+    #
+    # 原来 `plan()` 里有一堆进度 print（「面板确认是…」「切到…」「滚动读全…」），
+    # 然后才 `print(json.dumps(d))` —— stdout 是**几十行人类文本 + 最后一段 JSON**。
+    #
+    # 任何 `json.loads(stdout)` 的调用方都会炸；而 `tools.json` 里
+    # `zzz_gap` 的 `json_output` 是 **true** —— **契约写着给 JSON，实际不给**。
+    #
+    # 现在 `--json` 时把 `plan()` 的 stdout 重定向到 stderr（**不丢信息**，
+    # 只是挪到该去的地方），stdout 只留 JSON。
+    if args.json:
+        import contextlib
+        import io
+        _buf = io.StringIO()
+        with contextlib.redirect_stdout(_buf):
+            d = plan(args.agent)
+        _progress = _buf.getvalue()
+        if _progress:
+            sys.stderr.write(_progress)
+            sys.stderr.flush()
+    else:
+        d = plan(args.agent)
+
     if not d.get("ok"):
-        print(f"✘ {d.get('error')}")
+        if args.json:
+            print(json.dumps(d, ensure_ascii=False, indent=2))
+        else:
+            print(f"✘ {d.get('error')}")
         return 4
 
     if args.json:
