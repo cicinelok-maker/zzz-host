@@ -4599,3 +4599,93 @@ P4  1 / 6
 
 **已完成 117 / 144 条。**
 
+## P4 第二批：`audit_agent_ready` 的三项自称职责（BUG-133）
+
+## 三条毛病
+
+报告说它「自称检查 JSON / 退出码 / 状态契约，三项全没真检查」。实测：
+
+### ① ① 和 ② 的跳过集不一致
+
+```python
+# ①（L26）—— 跳 5 个前缀
+if f.name.startswith(("audit_", "selftest_", "_", "check_", "gen_")):
+# ②（L46）—— 只跳 3 个
+if f.name.startswith(("audit_", "selftest_", "_")):
+```
+
+**`check_config.py` / `gen_manifest.py` 在 ② 里被当成「工具」统计** ——
+退出码表里混进了自检脚本的码，读的人会以为那是工具约定。
+
+**修法**：提一个模块级 `SKIP_PREFIX`，两处共用。
+
+### ② 退出码用正则，只能抓一位数
+
+```python
+found = sorted(set(int(m) for m in re.findall(r"return (\d)\b", s)))
+```
+
+| 写法 | 正则抓到吗 |
+|---|---|
+| `return 5` | ✔ |
+| `return 10` | ✘（`\d` 只吃一位） |
+| `sys.exit(2)` | ✘ |
+| `raise SystemExit(9)` | ✘ |
+
+而全仓 **`sys.exit(N)` 和 `return N` 数量级差不多** —— 统计出来的
+「退出码约定」是**残缺的**。
+
+**修法**：改成 **AST**，抓三类：`Return` 整数字面量、`sys.exit(...)`、
+`raise SystemExit(...)`。非字面量记成 `"?"`（**说明算不出来，不要假装没看见**）。
+
+### 修完实测
+
+```
+用到的退出码：[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 130, '?']
+```
+
+**`130`** 是**多位数**（正则绝对抓不到）、**`'?'`** 是算不出字面量的出口。
+
+### 修的时候我自己踩了一个坑
+
+改完第一次跑 **`exit=1`**：
+
+```
+all_codes = sorted({c for v in codes.values() for c in v})
+# TypeError: '<' not supported between instances of 'str' and 'int'
+```
+
+**`"?"` 和整数混在一起 `sorted`** —— Python 3 不允许。
+改成带 key 的排序（`"?"` 排最后）。
+
+（另外 docstring 里的 `\d` 在我写补丁时少转义了一层，触发了
+`SyntaxWarning: invalid escape sequence` —— 也修了。）
+
+## ③ 状态契约没按 `tools.json.state_schema` 校验
+
+实测 ③ 只是**列出每个 state 文件的 keys**，**没和 `state_schema` 对**。
+
+**本轮没改** —— 这条要动 ③ 整节的结构（读 `tools.json`、逐个字段比），
+**留到下一轮单独做**，不和 ①② 混在一起。
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-133①** | **修了**（`SKIP_PREFIX` 统一） |
+| **BUG-133②** | **修了**（AST，实测抓到 `130` 和 `'?'`） |
+| **BUG-133③** | **待办**（要动整节结构） |
+
+测试 651。
+
+**P4 进度：2 / 6。**
+
+---
+
+# 总进度
+
+```
+P0  2 / 2 · P1 23 / 23 · P2 63 / 63 · P3 28 / 47 · P4 2 / 6
+已 118 / 144 条
+```
+
