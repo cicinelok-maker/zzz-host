@@ -13419,3 +13419,57 @@ class TestGameDayAndBounds(unittest.TestCase):
         self.assertIsNotNone(re.fullmatch(pat, "佩洛伊斯"))
         self.assertIsNone(re.fullmatch(pat, "19.5m"), "带字母的不该过")
         self.assertIsNone(re.fullmatch(pat, "123"), "纯数字不该过（没汉字）")
+
+class TestDungeonTablesAreHonest(unittest.TestCase):
+    """恶名狩猎表里不能混高维数据 boss（BUG-030）。
+
+    ## 病
+
+    `dungeon_data.json` 的 `恶名狩猎_材料对照` 里**错收了两个高维数据**：
+
+        「征服者」      材料 = 高维数据：拟造核心
+        恶名·装甲哈提    材料 = 高维数据：拳坠如陨
+
+    而这两个 boss 在 `专业挑战室_高维数据对照` 里也有记录 ——
+    **同一份数据在两张大类表里，指向不同的副本。**
+
+    `zzz_gap` 靠「`"高维数据" in m` 先分支」绕过了它（所以路由是对的），
+    但**表本身还是错的** —— 第三方读表就会把高维材料路由到恶名狩猎，
+    **去错大类刷本，白烧电量**。
+
+    ## 现在
+
+    从 `恶名狩猎_材料对照` 里移出这两条，并在 `_note_恶名狩猎表` 里留了说明。
+
+    这条测试守：**恶名狩猎表里不能出现高维数据的材料**。
+    """
+
+    def test_no_high_dim_boss_in_hunt_table(self):
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        d = json.loads((root / "dungeon_data.json").read_text(encoding="utf-8"))
+        boss = d.get("恶名狩猎_材料对照") or {}
+        hv_bosses = set((d.get("专业挑战室_高维数据对照") or {}).values())
+        bad = [b for b in boss if b in hv_bosses]
+        self.assertEqual(bad, [],
+                         f"恶名狩猎表里混进了专业挑战室的 boss：{bad}")
+        bad_mat = [b for b, i in boss.items()
+                   if "高维数据" in str((i or {}).get("材料") or "")]
+        self.assertEqual(bad_mat, [],
+                         f"这些 boss 的材料是「高维数据」，不该在恶名狩猎表：{bad_mat}")
+
+    def test_high_dim_materials_route_to_challenge(self):
+        """高维数据材料必须路由到**专业挑战室**。"""
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import zzz_gap
+        f = getattr(zzz_gap, "where_to_farm", None)
+        if f is None:
+            self.skipTest("zzz_gap 里没有 where_to_farm")
+        for m in ("高维数据：拟造核心", "高维数据：拳坠如陨"):
+            r = f(m, role="防护", attr="物理")
+            self.assertIsInstance(r, dict, f"{m} 没路由出结果")
+            self.assertIn("专业挑战室", r.get("副本") or "",
+                          f"{m} 被路由到了 {r.get('副本')} —— 应该是专业挑战室")
