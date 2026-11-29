@@ -53,7 +53,12 @@ for op, kws in OPS.items():
         blob = (d["doc"] + " " + " ".join(d["subs"]) + " " + " ".join(d["flags"])).lower()
         if any(k.lower() in blob for k in kws):
             hits.append(name)
-    if len(hits) >= 3:
+    # **两个工具沾边就是重叠**（BUG-130，2026-11-30）。
+#
+# 原来是 `>= 3` —— 于是「两个工具做同一件事」**永远不报**。
+# 而真正的重叠通常是**成对**的（A 抄了 B 的一段），
+# 三个以上才报等于只在「大家都抄同一段」时才看得见。
+if len(hits) >= 2:
         print(f"\n{op}：{len(hits)} 个工具沾边")
         for h in sorted(hits):
             print(f"    {h:<26} {info[h]['lines']:>4} 行  "
@@ -79,7 +84,16 @@ print()
 print("=" * 78)
 print("三、总控之间是否重复实现同一步骤")
 print("=" * 78)
-ORCH = ["zzz_daily.py", "zzz_auto.py", "zzz_next.py", "zzz_grind.py"]
+# **表里列的文件要真的存在**（BUG-130，2026-11-30）。
+#
+# 原来写死了 4 个，其中 `zzz_auto.py` / `zzz_next.py` **全仓不存在** ——
+# 于是那两列**整列都是 `·`**（永远「没调用」），而表头照样印出来，
+# 读的人会以为「这两个工具确实没调用任何东西」。
+#
+# 现在按存在性过滤：不存在的直接不进表，并在表下面说明为什么少了列。
+_ORCH_ALL = ["zzz_daily.py", "zzz_auto.py", "zzz_next.py", "zzz_grind.py"]
+ORCH = [o for o in _ORCH_ALL if (BASE / "tools" / o).exists()]
+_GONE = [o for o in _ORCH_ALL if o not in ORCH]
 for o in ORCH:
     p = TOOLS / o
     if not p.exists():

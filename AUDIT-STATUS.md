@@ -4514,3 +4514,88 @@ splitlines 15130 / split(chr(10)) 15131     <- 差 1 是文件末尾换行，正
 
 **而它影响的是「审计报出来的行号」—— 那正是我这几轮一直依赖的东西。**
 
+## P4 第一批：先看「import 期读文件」到底成不成立
+
+P4 是**最后一层** —— 「观测与门禁本身失效」。实测 **6 条**（报告写 5）。
+
+## BUG-137 模块在 import 期读文件 —— **不成立（三处都判了 exists）**
+
+报告点名 `selfcheck.py:107` 读 `state/fingerprints.json`（永不存在）→ import 即
+`FileNotFoundError`。
+
+**实测三处都已经在读之前判过**：
+
+```python
+# selfcheck.py:107-113
+# **指纹文件可能不存在**（RT-20）。
+# 原来直接 read_text -> FileNotFoundError，整个自检崩在第六节。
+# 现在：
+_fp_path = BASE / "state" / "fingerprints.json"
+if _fp_path.exists():
+    ...
+```
+
+```python
+# explain_crit.py:48-51
+_DV2 = BASE / "od_test" / "discs_v2.json"
+if not _DV2.exists():
+    print("✘ 还没有 od_test/discs_v2.json —— 先盘点一次：")
+    print("     python tools/zzz_disc_v2.py <角色名>")
+    raise SystemExit(2)
+```
+
+```python
+# show_discs_v2.py:7-10  —— 同样的写法
+```
+
+**这是「解释类脚本」的正确设计**：它们**只有在 `zzz_disc_v2` 跑过之后**才有意义，
+所以**缺文件就明确退出 2 并说清怎么补**，而不是 import 崩一个 traceback。
+
+**报告说的「import 即 FileNotFoundError」是修之前的状态。**
+
+## BUG-130 `audit_conflict` 的阈值和 ORCH 表 —— **修了**
+
+### ① `if len(hits) >= 3` -> `>= 2`
+
+**两个工具沾边就是重叠**。真正的重叠通常是**成对**的（A 抄了 B 的一段），
+`>= 3` 等于只在「大家都抄同一段」时才看得见。
+
+### ② ORCH 表里有 2 个不存在的文件
+
+```python
+ORCH = ["zzz_daily.py", "zzz_auto.py", "zzz_next.py", "zzz_grind.py"]
+```
+
+实测 **`zzz_auto.py` / `zzz_next.py` 全仓不存在** —— 于是那两列**整列都是 `·`**
+（永远「没调用」），而**表头照样印出来**，读的人会以为「这两个工具确实没调用任何东西」。
+
+**修法**：按存在性过滤，并记下哪几个被过滤掉了。
+
+改完 `audit_conflict` **仍然 exit 0**，能正常报出「体检：5 个工具沾边」。
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-137** | **不成立**（三处都在读之前判了 `exists()` + `SystemExit(2)`） |
+| **BUG-130** | **修了**（阈值 3->2 + ORCH 按存在性过滤） |
+| **BUG-131 / 132 / 133 / 136** | **未核**（下轮） |
+
+测试 651。
+
+**P4 进度：1 / 6。**
+
+---
+
+# 总进度
+
+```
+P0  2 / 2
+P1 23 / 23
+P2 63 / 63
+P3 28 / 47
+P4  1 / 6
+```
+
+**已完成 117 / 144 条。**
+
