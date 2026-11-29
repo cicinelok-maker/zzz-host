@@ -13148,3 +13148,69 @@ class TestSlotSchemaChecksRealDiscs(unittest.TestCase):
                              "detail": ["攻击力"], "blue": 1,
                              "main_verdict": "good", "main_note": ""}])
         self.assertEqual(miss, [])
+
+class TestAnchorOrderPreventsHijack(unittest.TestCase):
+    """「技能页/基础页」必须排在「代理人列表」**前面**（RT-REPORT 柱 2）。
+
+    ## 报告说的是什么
+
+    > `技能页`/`基础页` 100% 到不了，且不是「没锚点」，是**被 `代理人列表` 抢注**：
+    > 点了「技能」标签后 `describe()` 返回「代理人列表」，
+    > 因为 `Anchor("代理人列表", (0,0,1920,400), ...)` 的 region 覆盖了上半个屏幕。
+
+    `describe()` 是「**按顺序**试锚点，第一个全中就用它」——
+    所以「谁排前面」就是「谁优先」。
+
+    实测当前顺序：
+
+        [10] 基础页     region=(1020, 500, 1520, 640)  must=('生命值','攻击力','防御力')
+        [11] 技能页     region=(900, 690, 1800, 800)   must_re=(r'\\d{2}12',)
+        [12] 代理人列表  region=(0, 0, 1920, 400)      must=('代理人攻略',)
+
+    **基础页和技能页确实在前面**，而且代理人列表要的是「代理人攻略」
+    （列表页标题），不是光靠区域大就算 —— 所以当前是**已经修好的**。
+
+    ## 这条测试守什么
+
+    这个顺序是**承重的**：谁把 `代理人列表` 挪到前面（或者给它换成更宽的 region、
+    去掉 `must`），抢注立刻回来，而且**只有真机能发现**（单测跑不出画面）。
+
+    所以把它钉住：**代理人列表的下标必须大于技能页和基础页**，
+    而且它**必须有正向必现词**（不能只靠 region）。
+    """
+
+    def _idx(self, name):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.anchors import ANCHORS
+        for i, a in enumerate(ANCHORS):
+            if a.name == name:
+                return i, a
+        self.fail(f"找不到锚点「{name}」")
+
+    def test_agent_list_comes_after_skill_and_base(self):
+        i_list, _ = self._idx("代理人列表")
+        for name in ("技能页", "基础页"):
+            i_other, _ = self._idx(name)
+            self.assertGreater(
+                i_list, i_other,
+                f"「{name}」排在第 {i_other} 位、「代理人列表」在 {i_list} 位 —— "
+                f"**代理人列表必须在后面**，否则它会抢注 {name}（区域覆盖上半个屏幕）")
+
+    def test_agent_list_needs_positive_evidence(self):
+        _, a = self._idx("代理人列表")
+        has_positive = bool(a.must or a.any_of or a.must_re)
+        self.assertTrue(
+            has_positive,
+            "「代理人列表」没有任何正向必现词 —— "
+            "光靠 region=(0,0,1920,400) 会把技能页/基础页全吃掉")
+
+    def test_skill_and_base_have_distinct_evidence(self):
+        """技能页/基础页各自要有**区分性**证据，不能只靠位置。"""
+        _, sk = self._idx("技能页")
+        _, base = self._idx("基础页")
+        self.assertTrue(sk.must or sk.any_of or sk.must_re,
+                        "技能页没有正向必现词")
+        self.assertTrue(base.must or base.any_of or base.must_re,
+                        "基础页没有正向必现词")
