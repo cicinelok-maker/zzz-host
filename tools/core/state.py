@@ -99,6 +99,39 @@ def check_status_schema(agent: str, d: dict, path=None) -> list[str]:
     现在读取前先对一遍契约，缺什么就打出来（不退出，因为下游可能只用一部分）。
     """
     miss = [k for k in REQUIRED_STATUS_KEYS if k not in d]
+
+    # **非空的位号必须有 `main_verdict`**（2026-11-29）。
+    #
+    # 顶层键齐了不代表位号内齐了。实测：`status_佩洛伊斯.json` 的 6 块真盘
+    # 都带 `main_verdict`，而 `status_凯撒.json` 6 个位号全空、都不带 ——
+    # **后者是对的**（空位没有主词条）。
+    #
+    # 所以要查的是：**有盘的位号**（`set` 非空且不是 "?"）缺不缺这个字段。
+    # 缺了 `zzz_who` 的「主词条×N」告警会**静默失效**（`None != "bad"`）。
+    # **畸形数据不能把检查自己搞崩**（2026-11-29，被自己的测试抓到）。
+    #
+    # 这条检查刚加上时，`TestSnapshotValidityIsHonest` 立刻红了：
+    # 它造的坏快照里 `slots` 是**字符串** `"不是列表"` —— 迭代字符串得到字符，
+    # 字符没有 `.get()` -> `AttributeError` 从检查函数里抛出去，
+    # 而检查函数的职责恰恰是「**报告**数据有问题」，不是「跟着一起崩」。
+    #
+    # 所以先确认 `slots` 是列表、元素是 dict；不是就记一笔，别迭代。
+    _slots = d.get("slots")
+    if not isinstance(_slots, list):
+        print(f"  ⚠ 「{agent}」的 `slots` 不是列表（是 {type(_slots).__name__}）")
+        miss = miss + ["slots(不是列表)"]
+        _slots = []
+    _bad_slots = [sl.get("slot") for sl in _slots
+                  if isinstance(sl, dict)
+                  and sl.get("set") and sl.get("set") not in ("", "?")
+                  and "main_verdict" not in sl]
+    if _bad_slots:
+        print(f"  ⚠ 「{agent}」有 {len(_bad_slots)} 个**有盘**的位号缺 `main_verdict`："
+              f"{_bad_slots}")
+        print(f"     下游 `zzz_who` 的「主词条×N」靠它，缺了就静默失效。")
+        print(f"     重跑一次：python tools/zzz_status.py {agent} --json")
+        miss = miss + ["slots[].main_verdict"]
+
     if not miss:
         # **字段齐了不代表数据可信**（BUG-130）。
         # `_valid` 缺省时按「老文件」放行，但明确 False 就要喊出来。

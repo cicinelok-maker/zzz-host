@@ -217,8 +217,13 @@ def main() -> int:
         if not opened:
             # 读不到 ≠ 空位。要明确记下来，不能当成 0
             print(f"  {slot} 号位：进不去定制页（读失败，不是空位）")
+            # **补上 `blue`**（和另外两处对齐，2026-11-29）。
+            # 三个 `result.append` 里只有这处没写 `blue` ——
+            # 下游 `sum(r.get("blue", 0))` 靠默认值兜住了，所以没炸，
+            # 但「同一个结构有三种形状」本身就是契约要烂掉的地方。
             result.append({"slot": slot, "set": "?", "level": 0,
-                           "main": "", "eff": 0.0, "detail": ["读失败"]})
+                           "main": "", "eff": 0.0, "detail": ["读失败"],
+                           "blue": 0})
             unread.append(slot)
             continue
         # 定制页的详情区位置不稳定（和仓库不同），改读全屏按关键词切

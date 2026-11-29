@@ -1256,3 +1256,53 @@ RT-REPORT.md     8 KB / 158 行   baseline 0ce6aa5  真机实测 43 项
 5. `zzz_equip --help` 只有 `-h` —— **不成立**（子命令结构 `upgrade/equip/show`）
 6. `selfcheck --help` 立刻崩 —— **不成立**（跑完前五节才崩在第六节）
 
+## ② `main_verdict` 契约 —— **报告误判，契约是通的**
+
+RT-REPORT 确认第 1 条说「`zzz_status` 只写 5 个字段，下游读 8 个，
+缺 `blue_total`/`unread`/`main_verdict`」，并且说「这不是旧文件残留，
+是**契约从未实现**」。
+
+**实测三个文件的真实内容**：
+
+| 文件 | 位号情况 | 带 `main_verdict` 的位号 |
+|---|---|---|
+| `status_凯撒.json` | **6 个全是空位**（`set=""`、`Lv0`） | **0/6** ← **对的** |
+| `status_丽娜.json` | 同样全空 | **0/6** ← **对的** |
+| `status_佩洛伊斯.json` | 6 块**真盘**（Lv15/Lv11/Lv0） | **6/6** ← **契约是通的** |
+
+**空位本来就没有主词条。** `zzz_status` 有三处 `result.append`：
+
+```
+L203  空位   -> 不带 main_verdict   （应该不带）
+L220  读失败 -> 不带 main_verdict   （应该不带）
+L264  读成功 -> 带 main_verdict + main_note   （✓）
+```
+
+报告是拿一份「**6 个位号都没读到**」的文件下了「契约从未实现」的结论 ——
+**把「读取失败」当成了「写入漏字段」。**
+
+`blue_total` / `unread` 也早就在写（顶层键实测是
+`['_schema','_slots_read','_ts','_valid','agent','blue_total','char_level','skills','slots','total','unread']`）。
+
+### 但顺手补了两处真防御
+
+**① 三处 `result.append` 有三种形状。** L220（读失败）那处**连 `blue` 都没有**，
+靠下游 `sum(r.get("blue", 0))` 的默认值兜住 —— 没炸，但「同一个结构三种形状」
+本身就是契约要烂掉的地方。补上 `"blue": 0`。
+
+**② schema 检查只查顶层键，查不到位号内。** 加一条：**有盘的位号**
+（`set` 非空且不是 `"?"`）必须有 `main_verdict` —— 缺了 `zzz_who` 的
+「主词条×N」告警会**静默失效**（`None != "bad"`）。空位**不要求**。
+
+**零误报**：实测现有三个文件 `check_status_schema` 全部 `miss=[]`。
+
+### 我自己的新检查被自己的测试抓到了
+
+加完这条检查，`TestSnapshotValidityIsHonest` 立刻红：它造的坏快照里
+`slots` 是**字符串** `"不是列表"` —— 迭代字符串得到字符，`.get()` 直接 `AttributeError`。
+
+**而检查函数的职责恰恰是「报告数据有问题」，不是「跟着一起崩」。**
+加了 `isinstance` 防御：不是列表就记一笔 `slots(不是列表)`，不迭代。
+
+测试 579 -> 582（`TestSlotSchemaChecksRealDiscs` 3 个用例）。
+

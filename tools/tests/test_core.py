@@ -13095,3 +13095,56 @@ class TestNoAlwaysTrueVerify(unittest.TestCase):
         self.assertEqual(bad, [],
                          f"这些 verify 是纯数字，几乎必然恒真：{bad}")
 
+class TestSlotSchemaChecksRealDiscs(unittest.TestCase):
+    """`main_verdict` 只在**有盘**的位号上该存在（RT-REPORT 确认第 1 条）。
+
+    ## 报告说「缺 main_verdict」，实测是**误判**
+
+    报告拿 `status_丽娜.json` 举例，说下游读 `main_verdict` 而上游从不写。
+    实测三个文件：
+
+        凯撒      6 个位号**全空**（set=""、Lv0）  -> 都没有 main_verdict  ← **对的**
+        丽娜      同样全空                        -> 都没有                ← **对的**
+        佩洛伊斯  6 块**真盘**                     -> **6 个全有** main_verdict ← 契约是通的
+
+    空位本来就没有主词条。拿一份「6 个位号都没读到」的文件下
+    「契约从未实现」的结论，是把**读取失败**当成了**写入漏字段**。
+
+    ## 真正值得防的
+
+    **有盘**的位号缺 `main_verdict` —— 那会让 `zzz_who` 的
+    「主词条×N」告警**静默失效**（`None != "bad"`）。
+
+    所以 schema 检查查的是：`set` 非空且不是 "?" 的位号，必须有这个字段。
+    """
+
+    def _check(self, slots):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.state import check_status_schema
+        d = {"_schema": 2, "agent": "测试", "total": 1.0, "blue_total": 1,
+             "_ts": "2026-11-29T00:00:00", "_valid": True,
+             "_slots_read": len(slots), "unread": [], "slots": slots,
+             "skills": {}, "char_level": 60}
+        return check_status_schema("测试", d, None)
+
+    def test_empty_slot_without_verdict_is_fine(self):
+        miss = self._check([{"slot": 1, "set": "", "level": 0, "main": "",
+                             "eff": 0.0, "detail": [], "blue": 0}])
+        self.assertEqual(miss, [], "空位号不该要求 main_verdict")
+
+    def test_real_disc_without_verdict_is_flagged(self):
+        miss = self._check([{"slot": 1, "set": "拂晓行纪", "level": 15,
+                             "main": "攻击力", "eff": 5.0,
+                             "detail": ["攻击力"], "blue": 1}])
+        self.assertIn("slots[].main_verdict", miss,
+                      "有盘的位号缺 main_verdict 没被查出来 —— "
+                      "zzz_who 的「主词条×N」告警会静默失效")
+
+    def test_real_disc_with_verdict_passes(self):
+        miss = self._check([{"slot": 1, "set": "拂晓行纪", "level": 15,
+                             "main": "攻击力", "eff": 5.0,
+                             "detail": ["攻击力"], "blue": 1,
+                             "main_verdict": "good", "main_note": ""}])
+        self.assertEqual(miss, [])
