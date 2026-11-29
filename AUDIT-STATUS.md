@@ -1071,7 +1071,7 @@ D5: 把默认的 maybe 改回 probe            -> run_tests exit=1  ✔ 红了
 ### E2 发布链路 —— **用 GitHub API 核了，确认是死的，但不是「坏」**
 
 ```
-GET /repos/cicinelok-maker/zzz-host/actions/runs  -> total_count = 0
+GET /repos/<owner>/<repo>/actions/runs         -> total_count = 0
 GET .../releases                                  -> 0 个
 GET .../tags                                      -> 0 个
 ```
