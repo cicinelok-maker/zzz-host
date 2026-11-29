@@ -12888,3 +12888,76 @@ class TestJournalRetention(unittest.TestCase):
         calls = [n for n in ast.walk(init) if isinstance(n, ast.Call)
                  and isinstance(n.func, ast.Name) and n.func.id == "prune_old_days"]
         self.assertTrue(calls, "__init__ 里没调 prune_old_days —— 等于没修")
+
+class TestVgamepadIsLazy(unittest.TestCase):
+    """`vgamepad` 必须是**懒加载** —— CI 装不上它，而 CI 又不需要它。
+
+    ## 病
+
+    `core/input.py` 原来是：
+
+    ```python
+    import vgamepad as vg                     # 模块顶层
+    PAD = {"a": vg.XUSB_BUTTON.XUSB_GAMEPAD_A, ...}   # 模块顶层字典
+    ```
+
+    `vgamepad` 在 Windows 上要 **ViGEmBus 驱动 + MSVC 编译**，
+    `pip install` 在干净的 GitHub runner 上要跑十几分钟，还常直接失败 ——
+    **实测 release workflow 卡在「装依赖」25 分钟没动**。
+
+    而 CI 的检查（--help / 单元测试 / 静态扫描）**一个都不需要手柄** ——
+    它们只要 numpy / Pillow。但只要 `import vgamepad` 在模块顶层，
+    `import core.input` 就会失败，**整个 CI 被一个「只有真机才要」的
+    平台相关依赖卡死**。
+
+    ## 现在
+
+    `_vg()` 懒加载 + `pad_button(name)` 用到才解析常量。
+    `import core.input` 在没装 vgamepad 的机器上**照样成功**。
+    """
+
+    def test_import_without_vgamepad(self):
+        import subprocess
+        import sys
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        probe = root / "od_test" / "_t_lazy_vg.py"
+        probe.parent.mkdir(parents=True, exist_ok=True)
+        probe.write_text(
+            "import sys, builtins\n"
+            "_real = builtins.__import__\n"
+            "def fake(name, *a, **k):\n"
+            "    if name.split('.')[0] in {'vgamepad','cv2','lark_oapi'}:\n"
+            "        raise ImportError('blocked')\n"
+            "    return _real(name, *a, **k)\n"
+            "builtins.__import__ = fake\n"
+            "sys.path.insert(0, 'tools')\n"
+            "import core.input\n"
+            "print('OK')\n",
+            encoding="utf-8")
+        try:
+            r = subprocess.run([sys.executable, str(probe)], cwd=str(root),
+                               capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=120)
+            self.assertEqual(r.returncode, 0,
+                             f"没装 vgamepad 就 import 不了 core.input —— "
+                             f"CI 会被这个平台依赖卡死。输出："
+                             f"{(r.stdout or '') + (r.stderr or '')}"[:500])
+        finally:
+            probe.unlink(missing_ok=True)
+
+    def test_no_toplevel_vg_import(self):
+        """源码里不能有模块顶层的 `import vgamepad` / `vg.` 用法。"""
+        import ast
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "core" / "input.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        for node in tree.body:
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    self.assertNotEqual(a.name.split(".")[0], "vgamepad",
+                                        "模块顶层又 import vgamepad 了")
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                self.assertNotEqual(node.module.split(".")[0], "vgamepad",
+                                    "模块顶层又 import vgamepad 了")

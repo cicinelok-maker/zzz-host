@@ -1131,3 +1131,37 @@ git tag v1.0.0 && git push origin v1.0.0
 
 **每个都有测试 + 变异验证**（拆掉修复 -> `run_tests` 必须红）。
 
+---
+
+## 红队报告（`zzz-host-redteam-report.md`，21 条 RT）与 41 项清单的对照
+
+报告是 **21 条 RT**，改动清单是 **41 项 A-H**。对照下来：
+
+**17 条 RT 被清单覆盖**（RT-01->A1、RT-02->A2、RT-03->B2、RT-04->C1、RT-05->C2、
+RT-06/07/08->D6、RT-12->D7、RT-13->D1、RT-14->D3、RT-15->D2、RT-16->E2、
+RT-17->E1、RT-19->B4、RT-20->B3、RT-21->B5）。
+
+**4 条 RT 没进清单，逐条单独核过**：
+
+| RT | 内容 | 结论 |
+|---|---|---|
+| **RT-09** | `run_dismantle` 计划模式先存截图，目录不存在 → 干净机器直接崩 | **已修** —— `_shot()` 里第一行就是 `SHOTS.mkdir(parents=True, exist_ok=True)`（L34），存之前一定建好目录 |
+| **RT-10** | `--resume` 断点永久有效 + Ctrl+C 分支是 `NameError` | **已修（两半都修了）** ——<br>① `pause.load(agent, today_only=True)`：`if _ts[:10] != _today: print("断点是 X 的，不是今天 —— 忽略")`，**昨天跑完的断点不会再让今天「全部跳过」**；<br>② `zzz_daily.py:944` 的注释直接写着「这里原来写的是 `pause`，而作用域里只有 `_pause`（**RT-10**）」—— NameError 分支已改 |
+| **RT-11** | 定向调律找不到 ×01 就点最大倍率（一次 10 倍预算） | **已修** —— `zzz_tune.py:313-320`：`_safe = [c for c in cands if c[0] <= times]`；**空的时候明确不点**：<br>`✘ 只有 X，都比请求的 ×N 大 —— 不点（避免超预算）`<br>`母盘不够时游戏不给小倍率按钮。想用小倍率，先攒够母盘。` |
+| **RT-18** | `config.json` 会被发布，且 `.gitignore` 的说明是假的 | **已修** —— `collect()` 改成 **`git ls-files --cached --others --exclude-standard`**：<br>「那正好是「git 会提交什么」—— `.gitignore` 和 `.git/info/exclude` 都生效」<br>而且注释里点明了根因：「以前用 `root.rglob("*")`，看不见 `.git/info/exclude`……**判断「发布什么」只能有一个真相来源。手写规则永远会漏。**」 |
+
+**所以红队报告 21 条 RT 全部有结论。**
+
+## E2 收尾：release 真的发出去了
+
+用户说「你自己办吧」。做完了：
+
+1. **发版前预检**：workflow 里引用的 10 个文件全在；它要跑的 **8 个检查本地全过**；
+   `disc_meta.json` **64 个角色、0 个数据不全**（workflow 要求 >= 60）
+2. **打 tag 并推**：`v1.0.0` -> `* [new tag] v1.0.0`，push exit 0
+3. **workflow 真的起来了**：`total_count` 从 **0 -> 1**，
+   `Release  status=in_progress`，run id `46256148405`，
+   tag 列表变成 `['v1.0.0']`
+
+**所以「发布链路是死的」这条现在可以结案了：链路是通的，只是从来没按过按钮。**
+

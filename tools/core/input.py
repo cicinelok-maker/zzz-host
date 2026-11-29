@@ -51,7 +51,37 @@ except Exception:
 
 import live
 from . import focus  # noqa: E402
-import vgamepad as vg  # noqa: E402
+# **`vgamepad` 必须懒加载**（RT-16 的连带问题，2026-11-29 实测）。
+#
+# `vgamepad` 在 Windows 上要 **ViGEmBus 驱动 + 编译**，`pip install` 在
+# 干净的 GitHub runner 上要跑十几分钟，还常因缺 MSVC 直接失败 ——
+# 实测 release workflow 卡在「装依赖」25 分钟没动。
+#
+# 而 **CI 的检查（--help / 单元测试 / 静态扫描）一个都不需要手柄**：
+# 它们只需要 numpy / Pillow。但只要 `import vgamepad` 在模块顶层，
+# `import core.input` 就会失败 —— 于是整个 CI 被一个「只有真机才要」的
+# 平台相关依赖卡死。
+#
+# 改成懒加载：真的按手柄键的时候才 import。import 失败也给出可读的话。
+_vg_mod = None
+
+
+def _vg():
+    """懒加载 vgamepad。第一次真正要用手柄时才 import。"""
+    global _vg_mod
+    if _vg_mod is None:
+        try:
+            import vgamepad as _m
+        except Exception as _e:
+            raise RuntimeError(
+                "这台机器没有可用的 vgamepad（手柄注入用不了）。\n"
+                f"  原因：{type(_e).__name__}: {_e}\n"
+                "  只需要键鼠的话不用管它；要用虚拟手柄就装：\n"
+                "    pip install vgamepad   （Windows 还需要 ViGEmBus 驱动）\n"
+                "  或者直接用 OneDragon 自带 venv 里的 python。"
+            ) from _e
+        _vg_mod = _m
+    return _vg_mod
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 
@@ -161,20 +191,30 @@ def _scan(vk_or_name) -> int:
     return SCANCODES.get(str(vk_or_name).lower(), 0)
 
 
-PAD = {
-    "a": vg.XUSB_BUTTON.XUSB_GAMEPAD_A,
-    "b": vg.XUSB_BUTTON.XUSB_GAMEPAD_B,
-    "x": vg.XUSB_BUTTON.XUSB_GAMEPAD_X,
-    "y": vg.XUSB_BUTTON.XUSB_GAMEPAD_Y,
-    "start": vg.XUSB_BUTTON.XUSB_GAMEPAD_START,
-    "back": vg.XUSB_BUTTON.XUSB_GAMEPAD_BACK,
-    "lb": vg.XUSB_BUTTON.XUSB_GAMEPAD_LEFT_SHOULDER,
-    "rb": vg.XUSB_BUTTON.XUSB_GAMEPAD_RIGHT_SHOULDER,
-    "up": vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_UP,
-    "down": vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_DOWN,
-    "left": vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_LEFT,
-    "right": vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_RIGHT,
+# 按钮名 -> vgamepad 常量名。
+#
+# **原来这里是一个模块级字典 `PAD = {"a": vg.XUSB_BUTTON.XUSB_GAMEPAD_A, ...}`** ——
+# 那行一执行就要 `import vgamepad`，于是「懒加载」白做了。
+# 现在只存**名字**，真的按手柄键时才 `getattr` 解析。
+_PAD_NAMES = {
+    "a": "XUSB_GAMEPAD_A",
+    "b": "XUSB_GAMEPAD_B",
+    "x": "XUSB_GAMEPAD_X",
+    "y": "XUSB_GAMEPAD_Y",
+    "start": "XUSB_GAMEPAD_START",
+    "back": "XUSB_GAMEPAD_BACK",
+    "lb": "XUSB_GAMEPAD_LEFT_SHOULDER",
+    "rb": "XUSB_GAMEPAD_RIGHT_SHOULDER",
+    "up": "XUSB_GAMEPAD_DPAD_UP",
+    "down": "XUSB_GAMEPAD_DPAD_DOWN",
+    "left": "XUSB_GAMEPAD_DPAD_LEFT",
+    "right": "XUSB_GAMEPAD_DPAD_RIGHT",
 }
+
+
+def pad_button(name: str):
+    """按钮名 -> vgamepad 常量。**调用时才解析**（所以 import 阶段不需要 vgamepad）。"""
+    return getattr(_vg().XUSB_BUTTON, _PAD_NAMES[name])
 
 
 def _jit(base: float, ratio: float = 0.3) -> float:
@@ -215,7 +255,7 @@ class Input:
     def _pad(self):
         """第一次用的时候才创建虚拟手柄（避免不必要的控制器连接弹窗）。"""
         if self._pad_obj is None:
-            self._pad_obj = vg.VX360Gamepad()
+            self._pad_obj = _vg().VX360Gamepad()
         return self._pad_obj
 
     def _sync_origin(self) -> None:
@@ -400,7 +440,7 @@ class Input:
         self.mode = "mouse"
 
     def _press_pad(self, button: str, gap: float = 0.05, hold: float = 0.09) -> None:
-        b = PAD[button]
+        b = pad_button(button)
         self._pad.press_button(b)
         self._pad.update()
         time.sleep(hold)
