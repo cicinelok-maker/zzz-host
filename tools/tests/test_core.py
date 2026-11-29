@@ -14209,3 +14209,46 @@ class TestNoDeadTopLevelSections(unittest.TestCase):
             #
             # **那条棘轮该盯的是文本，不是数据。**（记进 AUDIT-STATUS 待改）
             self.assertTrue(k in d, "{} 被误删了 —— 它是真正在用的".format(k))
+
+
+class TestGuideToolsUseRightExitCode(unittest.TestCase):
+    """「到不了养成指南」要报 **4**，不是 3（BUG-018）。
+
+    ## 两个码处理方式相反
+
+    ```
+    3  选不中角色      -> 换个角色名再试（有用）
+    4  到不了目标界面  -> 换名字没用，得看路径/界面（重试一万次也没用）
+    ```
+
+    而五个 guide 工具原来都在 `open_guide()` 失败后 `return 3` ——
+    **自动化会去换角色名重试，方向完全错。**
+
+    实测改前的五处：`zzz_guide:1010` / `zzz_guide_max:246` /
+    `zzz_guide_agents:167` / `zzz_guide_plan:211` / `zzz_guide_stats:211`。
+    """
+
+    TOOLS = ("zzz_guide.py", "zzz_guide_max.py", "zzz_guide_agents.py",
+             "zzz_guide_plan.py", "zzz_guide_stats.py")
+
+    def test_open_guide_failure_is_not_code_three(self):
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for name in self.TOOLS:
+            f = root / name
+            if not f.exists():
+                continue
+            L = f.read_text(encoding="utf-8").splitlines()
+            for k, line in enumerate(L):
+                if line.strip() != "return 3":
+                    continue
+                # 往上 10 行里有没有 open_guide（说明这是「进不去」的分支）
+                ctx = "\n".join(L[max(0, k - 10):k])
+                if "open_guide" in ctx or "进不去" in ctx or "到不了" in ctx:
+                    bad.append(f"{name}:{k + 1}")
+        self.assertEqual(
+            bad, [],
+            "这些地方 `open_guide()` 失败后返回 3（选不中角色）—— "
+            "应该是 4（到不了目标界面）。自动化会因此去换角色名重试：\n  "
+            + "\n  ".join(bad))

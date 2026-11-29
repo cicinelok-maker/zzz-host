@@ -42,7 +42,34 @@ BATTERY_AFTER_FREE = {
 
 
 def _week_key() -> str:
-    return time.strftime("%G-W%V", time.localtime())
+    """**游戏周**，不是本地周（BUG-053，2026-11-29）。
+
+    ## 那 4 小时里会把上周的次数清零
+
+    ```python
+    return time.strftime("%G-W%V", time.localtime())     # 周一 00:00 就翻新
+    ```
+
+    而游戏周本 **04:00** 才刷新。于是**周一 00:00~04:00** 这 4 小时里：
+
+    · `weekly` 认为「新的一周，次数全空」
+    · 游戏里还是**上周**，次数已经用完了
+
+    -> 工具放行去刷周本 -> **游戏拒绝（次数用完）**，或者更糟：
+    如果游戏那边也翻新了，`weekly` 的记录就和实际**差一周**。
+
+    ## 现在
+
+    用和 `farm_log._today()` **同一个偏移**（`GAME_DAY_START_HOUR`）——
+    **一处定义，两处用**。周本和每日额度应该用同一个「游戏日」概念。
+    """
+    # 和 `farm_log._today()` 用同一个偏移，别再各写一份 4 小时
+    try:
+        from .farm_log import GAME_DAY_START_HOUR as _H
+    except Exception:
+        _H = 4
+    t = time.localtime(time.time() - _H * 3600)
+    return time.strftime("%G-W%V", t)
 
 
 def _load() -> dict:

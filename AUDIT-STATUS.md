@@ -2750,3 +2750,73 @@ denny_per_stamina 0    role_weight 0    team_weight 0    stages 0
 
 **P2 进度：16 / 63。**
 
+## P2 第七批：两条「同族」的 —— 游戏周 + 退出码
+
+## BUG-053 `weekly` 的跨周判据比游戏早 4 小时 —— **修了**
+
+```python
+def _week_key() -> str:
+    return time.strftime("%G-W%V", time.localtime())     # 周一 00:00 就翻新
+```
+
+而游戏周本 **04:00** 才刷新。**和 H1（`farm_log._today()` 用自然日）是同一族。**
+
+那 4 小时里 `weekly` 认为「新的一周、次数全空」-> 放行去刷周本 -> 游戏拒绝（次数用完）。
+
+**修法**：用和 `farm_log._today()` **同一个偏移** ——
+
+```python
+from .farm_log import GAME_DAY_START_HOUR as _H
+t = time.localtime(time.time() - _H * 3600)
+return time.strftime("%G-W%V", t)
+```
+
+**一处定义（`GAME_DAY_START_HOUR`），两处用。** 周本和每日额度**本来就该是
+同一个「游戏日」概念**，原来各写一份。
+
+实测 `_week_key()` -> `2026-W48` ✓
+
+## BUG-018 五个 guide 工具把「到不了养成指南」报成 3 —— **修了**
+
+```
+3  选不中角色      -> 换个角色名再试（有用）
+4  到不了目标界面  -> 换名字没用，得看路径/界面（重试一万次也没用）
+```
+
+**两个码处理方式相反。** 而五个工具原来都在 `open_guide()` 失败后 `return 3` ——
+**自动化会去换角色名重试，方向完全错。**
+
+实测五处：`zzz_guide:1010` / `zzz_guide_max:246` / `zzz_guide_agents:167` /
+`zzz_guide_plan:211` / `zzz_guide_stats:211` —— **全改成 4**。
+
+**变异验证**：把其中一个改回 `return 3` -> `run_tests exit=1`（红了）；已还原。
+
+## BUG-005 `zzz_guide --json` 前面先打人类文本 —— **没修，要重构**
+
+实测 `zzz_guide.py:1027` 的 `--json` 分支**前面**有一大段 print
+（「进「养成指南」…」「切到「养成材料明细」…」），stdout 不是纯 JSON。
+
+而 `tools.json` 里 `zzz_guide` 的 `json_output` 是 **true** ——
+**和 BUG-081（`zzz_gap`）同一个契约违反。**
+
+**为什么不照 `zzz_gap` 的修法**：`zzz_gap` 是「`plan()` 一段、外面打印」，
+包一层 `redirect_stdout` 就够。而 `zzz_guide.main()` 是**几十个 print 和逻辑交错**，
+包起来连最后的 `print(s)` 也会被吞进 buffer。
+
+**正确修法**：让 `main()` **返回数据**，由 `__main__` 决定怎么打。
+那是**重构**，不是补丁 —— 记进「待改」，不硬来。
+
+（同类还有 **BUG-082** `zzz_uid --json` —— 也混人类文本，同样要重构。）
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-053** | **修了**（游戏周，复用 `GAME_DAY_START_HOUR`） |
+| **BUG-018** | **修了**（5 个工具 3 -> 4）+ 变异验证 |
+| **BUG-005 / 082** | **没修**（要重构 `main()` 返回数据，不硬来） |
+
+测试 617 -> **618**。
+
+**P2 进度：18 / 63。**
+
