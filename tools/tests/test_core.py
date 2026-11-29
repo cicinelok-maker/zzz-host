@@ -13543,3 +13543,77 @@ class TestRoleLookupHasFallback(unittest.TestCase):
                 if not (c.get("岗位") or c.get("定位"))]
         self.assertEqual(miss, [],
                          f"{len(miss)} 个角色既没「岗位」也没「定位」，会落到默认：{miss[:10]}")
+
+
+class TestRegionConstantsNotCrossImported(unittest.TestCase):
+    """跨模块 import 的「区域常量」是陷阱（BUG-121）。
+
+    ## 同名不同值是现状（5 组，实测）
+
+    ```
+    R_PANEL   6 种值   R_DETAIL  3 种值   R_GRID    2 种值
+    R_BOTTOM  3 种值   R_TOP     3 种值
+    ```
+
+    这个项目里 `R_PANEL` 在 8 个文件里各定义一次、值都不一样 ——
+    **各自表示「我这个界面的面板区」**。同一个名字，不同的屏幕区域。
+
+    ## 什么时候变成 bug
+
+    只要有人 `from zzz_equip import R_DETAIL` 拿去用，
+    就会用**别的界面的区域**去 OCR —— 而 `find()` 会**安静地返回「没找到」**，
+    和「界面上确实没有」一模一样。
+
+    实测：`zzz_plan.py:45` 原来就有这么一行（`from zzz_equip import ... R_DETAIL`），
+    **而它在整个文件里一次都没用过** —— 死 import。
+    **死 import 是这种 bug 的温床**：现在无害，将来会害人。
+
+    ## 这条测什么
+
+    **不允许跨模块 import 这些笼统的区域常量。**
+    真要用，就在本文件里定义一份带前缀的（`R_DETAIL_EQUIP`），让人一眼看出是哪个界面的。
+    """
+
+    #: 这些名字在多个文件里定义、值不同 —— 跨模块 import 它们就是隐患
+    AMBIGUOUS = ("R_GRID", "R_DETAIL", "R_PANEL", "R_BOTTOM", "R_TOP")
+
+    def test_no_cross_module_region_import(self):
+        import pathlib
+        import re
+        tools = pathlib.Path(__file__).resolve().parent.parent
+        bad = []
+        for f in sorted(tools.rglob("*.py")):
+            if "_legacy" in str(f) or f.name.startswith("test"):
+                continue
+            src = f.read_text(encoding="utf-8", errors="replace")
+            for n, line in enumerate(src.splitlines(), 1):
+                if not re.match(r"\s*from .* import ", line):
+                    continue
+                for nm in self.AMBIGUOUS:
+                    if re.search(rf"\b{nm}\b", line):
+                        bad.append(f"{f.name}:{n}  {line.strip()[:70]}")
+        self.assertEqual(
+            bad, [],
+            "这些地方跨模块 import 了笼统的区域常量 —— 拿到的是**别的界面**的区域：\n  "
+            + "\n  ".join(bad)
+            + "\n  真要共用，请在目标文件里定义带前缀的常量名（如 R_DETAIL_EQUIP）")
+
+    def test_ambiguous_names_really_are_ambiguous(self):
+        """确认这几组确实多文件定义、值不同 —— 否则这条规则没意义。"""
+        import pathlib
+        import re
+        from collections import defaultdict
+        tools = pathlib.Path(__file__).resolve().parent.parent
+        defs = defaultdict(set)
+        for f in sorted(tools.rglob("*.py")):
+            if "_legacy" in str(f) or f.name.startswith("test"):
+                continue
+            for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+                m = re.match(r"(R_\w+)\s*=\s*(\([^)]*\))", line.strip())
+                if m:
+                    defs[m.group(1)].add(m.group(2))
+        dupes = {k: v for k, v in defs.items() if len(v) > 1}
+        # 至少 R_PANEL/R_DETAIL 应该在里面
+        for nm in ("R_PANEL", "R_DETAIL"):
+            self.assertIn(nm, dupes,
+                          f"{nm} 不再有多个值了 —— 如果确实统一了，把这条测试删掉")

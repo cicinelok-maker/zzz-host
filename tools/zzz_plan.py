@@ -42,7 +42,15 @@ from core import atomic as _aw
 from core import Vision,Input,Ui,Journal# noqa: E402
 from core.machine import Machine# noqa: E402
 from pick_agent import select_agent# noqa: E402
-from zzz_equip import open_custom,list_discs,R_DETAIL# noqa: E402
+# **不再 import R_DETAIL**（BUG-121，2026-11-29）。
+# 原来这行带了它，但**全文件一次都没用过** —— 死 import。
+#
+# 而 R_DETAIL 在**6 个文件里有 3 种不同的值**：
+#   core/anchors.py (1400,180,1910,960) / zzz_equip.py (500,120,900,980)
+#   / core/machine.py / core/flows.py / zzz_status.py / zzz_wengine.py
+# 这里拿到的是 zzz_equip 那版 —— 一旦有人顺手用它，就会用**别的界面的区域**去 OCR。
+# **死 import 是这种 bug 的温床**：它现在无害，将来会害人。
+from zzz_equip import open_custom,list_discs# noqa: E402
 
 R_BOTTOM = (0, 900, 1920, 1080)
 
