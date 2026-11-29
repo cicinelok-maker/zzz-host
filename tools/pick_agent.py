@@ -493,8 +493,25 @@ def list_agents(ui: Ui, m: Machine) -> dict[str, str]:
     # **先滚回顶部** —— 列表是有滚动位置的，如果上次停在中间，
     # 上面的角色永远看不到（截图确认：顶部两行会被切掉）。
     # 这一步是「简·杜」漏掉的直接原因之一。
-    for _ in range(12):
+    # **滚到画面不再变化为止**（BUG-071，2026-11-30）。
+    #
+    # 原来是固定 12 次 —— 「12 x 0.5 秒 = 6 秒」是**猜的**。
+    # 角色多、或者哪天滚轮步长变了，12 次就到不了顶，
+    # 顶部那两行角色**永远看不到**（注释里写的「简·杜漏掉」就是这个）。
+    #
+    # 现在：一边滚一边比画面，**不变了就停**；30 次是安全上限。
+    _top_prev, _top_cnt = None, 0
+    for _ in range(30):
+        _top_cur = vs.text(R_GRID)
+        if _top_prev is not None and _top_cur == _top_prev:
+            _top_cnt += 1
+            if _top_cnt >= 2:      # 连续两次不变才算到顶（防抖）
+                break
+        else:
+            _top_cnt = 0
+        _top_prev = _top_cur
         inp.wheel(6, wait=0.5)
+    vs.frame(force=True)
     vs.frame(force=True)
 
     MAX_ROUNDS = 15
@@ -507,6 +524,17 @@ def list_agents(ui: Ui, m: Machine) -> dict[str, str]:
                 break
 
         # **画面没变 = 滚到底了**（用网格区域的 OCR 文本当指纹）
+        # **先等画面停稳再取指纹**（BUG-070，2026-11-30）。
+        #
+        # 滚完立刻 `vs.text()` 可能读到**滚动惯性中的半截画面** ——
+        # 那样 `_sig` 每轮都不一样，`_sig == _last_sig` 永远不成立，
+        # 于是**跑满 MAX_ROUNDS=15**（慢，而且最后是靠轮数停的，不是靠到底）。
+        #
+        # `wait_still` 是项目里已有的正确做法（`zzz_guide_agents` 也用它）。
+        try:
+            vs.wait_still(quiet=0.3, timeout=3.0)
+        except Exception:
+            pass
         _sig = vs.text(R_GRID)
         if round_i > 0 and _sig == _last_sig:
             break

@@ -391,7 +391,18 @@ def _is_real_agent(name: str) -> bool:
                           .read_text(encoding="utf-8"))
         chars = set((meta.get("角色") or {}).keys())
     except Exception:
-        return len(name) >= 2
+        # **读不到角色库时不要猜**（BUG-020，2026-11-30）。
+        #
+        # 原来是 `return len(name) >= 2` —— 于是「中国」「等级」「暴击」
+        # 这些**任意 2 字噪声**都被当成「真角色名」。
+        #
+        # 而调用方拿它过滤 OCR 结果 —— 噪声全过。
+        #
+        # `disc_meta.json` 是**随仓库发布**的文件，读不到说明它被删了/
+        # 权限不对/JSON 坏了 —— 那是**环境问题**，不该靠猜兜底。
+        print("  ⚠ 读不到 `disc_meta.json` —— **不猜角色名**（会是空结果）")
+        print("     重装一份，或者检查文件权限。")
+        return False
 
     if name in chars:
         return True
