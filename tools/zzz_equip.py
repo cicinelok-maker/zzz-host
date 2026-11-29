@@ -206,6 +206,15 @@ def do_upgrade(ui: Ui, log: Journal, max_rounds: int = 8) -> str:
 
 
 def main() -> int:
+    # **退出码契约**（BUG-126，2026-12-01）：
+    #   2 = 配置缺失（没装 OneDragon / 没配 paths.json）
+    #   3 = 选不中角色        <- 原来和 4 反了
+    #   4 = 到不了目标界面    <- 原来和 3 反了
+    #   8 = 读不到数据（定制页里没有这块盘）
+    #   9 = 参数写错（缺 --agent / 缺 --slot / slot 越界）
+    #
+    # 这个文件原来**五处都错**：3 和 4 互换、缺参数报成 2、找不到盘报成 4。
+    # 而 AGENTS.md 那张表是对的 —— **是代码没跟上文档**。
     ap = _Parser(destructive=True)
     sub = ap.add_subparsers(dest="cmd", required=True)
     u = sub.add_parser("upgrade")
@@ -246,7 +255,7 @@ def main() -> int:
         print("✘ 必须指定 --agent —— 不知道给谁换盘就可能动错角色的配装")
         print("  用法：python tools/zzz_equip.py upgrade --agent 苍角")
         print("  或者设一次默认：set ZZZ_DEFAULT_AGENT=你的角色名")
-        return 2
+        return 9      # 9 = 参数写错（不是 2 = 配置缺失）—— BUG-126
 
     # **会改数据的子命令必须显式指定位号**（BUG-208）。
     #
@@ -258,10 +267,10 @@ def main() -> int:
         print(f"  先看：python tools/zzz_equip.py show --agent {args.agent}")
         print(f"  再动：python tools/zzz_equip.py {args.cmd} "
               f"--agent {args.agent} --slot 4 --dry")
-        return 2
+        return 9      # 9 = 参数写错（不是 2 = 配置缺失）—— BUG-126
     if args.cmd in ("upgrade", "equip") and not (1 <= args.slot <= 6):
         print(f"✘ --slot 只能是 1~6，给的是 {args.slot}")
-        return 2
+        return 9      # 9 = 参数写错（不是 2 = 配置缺失）—— BUG-126
 
     # **检查放在建 Vision/Ui 之前** —— `ui.start()` 会切游戏输入模式，
     # 拒绝的时候不该有副作用。
@@ -277,19 +286,19 @@ def main() -> int:
         _m = _M(ui, verbose=False)
         if not _sel(ui, _m, args.agent):
             print(f"  选不中「{args.agent}」（当前「{_cur(vs)}」），中止以免动错角色")
-            return 4
+            return 3      # 3 = 选不中角色（不是 4 = 到不了界面）—— BUG-126
         print(f"  已选中「{args.agent}」")
     m = Machine(ui, verbose=False)
     print("起点:", anchors.describe(vs))
 
     if not open_custom(ui, m, args.slot, require_equipped=False):
         print("到不了驱动盘定制")
-        return 3
+        return 4      # 4 = 到不了目标界面（不是 3 = 选不中角色）—— BUG-126
 
     d = find_disc(ui, args.set_name, getattr(args, "level", -1)) if args.set_name else None
     if args.set_name and not d:
         print(f"  定制页里没找到「{args.set_name}」的盘")
-        return 4
+        return 8      # 8 = 读不到数据（定制页里有目录但没有这块盘）—— BUG-126
     if d:
         print(f"  选中：等级{d['level']}  {args.set_name}")
         log.log("选盘", f"{args.set_name}", ok=True, detail=f"Lv{d['level']}")
