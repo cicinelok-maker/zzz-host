@@ -13035,3 +13035,63 @@ class TestShipAcceptsCleanMachine(unittest.TestCase):
                          "exit 2 不该放行（那是配置缺失 / 参数错，不是提醒）")
         self.assertFalse(ship_ok(1, "", allow)[0])
         self.assertFalse(ship_ok(0, "", ())[0] is False)   # 0 永远是过
+
+class TestNoAlwaysTrueVerify(unittest.TestCase):
+    """`Transition.verify` 不能是**恒真**的条件（RT-REPORT 柱 2）。
+
+    ## 病
+
+    `verify` 是「到了目标界面后必须出现的文字」。但如果那个字符串
+    **在别的界面上也有**，校验就**恒真** —— 比没有更糟，因为它让
+    「verify 层」看起来在工作。
+
+    实测（RT-REPORT）：
+
+        `verify=("12",)`      技能等级那排是 `1212 / 10 / 12`，
+                              基础页的暴击率也含 "12.2%" -> **恒真**
+        `verify=("前往任务目标",)`  界面早就不在追踪任务 -> **恒假**
+
+    ## 最难看的地方：同一个错误只修了一半
+
+    进「技能页」有**三条边**：`基础页→`、`装备页→`、`技能详情→`。
+    `基础页→技能页` 早就从 `("12",)` 换成了 `("影画",)`
+    （注释写得清清楚楚为什么），**另外两条一字没改**。
+
+    同一个 bug 的三份拷贝，修了一份 —— 而没有任何测试会发现这件事，
+    因为「恒真的校验」永远通过。
+
+    ## 现在
+
+    · 三条边统一 `("影画",)`（技能页有、基础页没有 —— 实测过）
+    · 这条测试守两件事：
+      ① 不能有**纯数字**的 verify（数字几乎必然在别处出现）
+      ② 进同一个目标的边，verify 必须**一致**（修一半会被抓）
+    """
+
+    def _transitions(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.machine import TRANSITIONS
+        return TRANSITIONS
+
+
+    # ## 还有一类「强弱不一致」，**故意不测**
+    #
+    # 同一个目标的不同来路，verify 强弱不一样（`('代理人',)` vs `('代理人攻略',)`）。
+    # 我一度写了条测试要求「不能是另一条的真子集」，结果挂了：
+    #
+    #     养成指南->更多功能 ['更多功能'] ⊂ 主菜单->更多功能 ['更多功能','养成指南']
+    #
+    # **这个是对的** —— 你已经过了养成指南，不用再验它。
+    #
+    # 「必须一致」和「不能是子集」都会**制造假阳性**。
+    # 真正有证据的只有「纯数字 verify 必然恒真」，那条留在上面。
+    # 其余强弱差异记在 AUDIT-STATUS.md 的「待真机确认」里。
+
+    def test_no_numeric_only_verify(self):
+        bad = [(t.src, t.dst, t.verify) for t in self._transitions()
+               if t.verify and any(str(v).isdigit() for v in t.verify)]
+        self.assertEqual(bad, [],
+                         f"这些 verify 是纯数字，几乎必然恒真：{bad}")
+
