@@ -15026,3 +15026,105 @@ class TestHelpTextHasNoMarkdown(unittest.TestCase):
         from core import cli
         self.assertNotIn("**", cli.DESTRUCTIVE_NOTE,
                          "`DESTRUCTIVE_NOTE` 里还有 Markdown —— 会显示成裸星号")
+
+
+class TestDisplayWidthEdges(unittest.TestCase):
+    """`disp_width` 的三个边界（BUG-062 / 063）。
+
+    ## 病
+
+    ```python
+    for ch in str(s):
+        n += 2 if unicodedata.east_asian_width(ch) in ("W", "F", "A") else 1
+    ```
+
+    实测：
+
+    ```
+    'é'              -> 2   （应为 1）
+    'e\u0301'       -> 3   （应为 1，组合重音不该占列）
+    ANSI 红字         -> 11  （应为 2，转义序列不该占列）
+    ```
+
+    ## 最麻烦的是 `A` 类
+
+    `east_asian_width` 把 **`é`** 和 **`·`** **都归成 `A`** ——
+    而它们该占的列数**不同**：
+
+    · `é` —— 拉丁字母 -> **1 列**
+    · `·` —— 中日韩标点 -> **2 列**（表格里 `星徽·比利` 要能对齐）
+
+    **一刀切成 1 或 2 都会错一半**，所以按**区段**判。
+    """
+
+    def _t(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import table
+        return table
+
+    def test_widths(self):
+        t = self._t()
+        cases = [
+            ("abc", 3, "ASCII"),
+            ("佩洛伊斯", 8, "4 个汉字"),
+            ("é", 1, "预组合重音（A 类，拉丁 -> 1 列）"),
+            ("e\u0301", 1, "e + 组合重音 -> 组合字符不占列"),
+            ("\x1b[31m红\x1b[0m", 2, "ANSI 转义不占列"),
+            ("·", 2, "间隔号（A 类，CJK 标点 -> 2 列）"),
+            ("星徽·比利", 10, "带间隔号的角色名"),
+            ("「征服者」", 10, "中文书名号"),
+            ("ａｂｃ", 6, "全角 ASCII（F 类）"),
+            ("█", 1, "块字符是 1 格宽的制表符"),
+        ]
+        bad = []
+        for s, want, why in cases:
+            got = t.disp_width(s)
+            if got != want:
+                bad.append("{!r} -> {}（期望 {}）{}".format(s, got, want, why))
+        self.assertEqual(bad, [], "disp_width 算错了：\n  " + "\n  ".join(bad))
+
+    def test_render_stays_aligned_with_dot(self):
+        """带间隔号的名字渲染出来**分隔线要和表头一样宽**。"""
+        t = self._t()
+        lines = t.render(("角色", "等级"), [("星徽·比利", "50"), ("丽娜", "1")])
+        head_w = t.disp_width(lines[0])
+        self.assertEqual(t.disp_width(lines[1]), head_w,
+                         "分隔线和表头不一样宽：{!r}".format(lines))
+
+
+class TestTableDoesNotDropColumns(unittest.TestCase):
+    """`render` 不许**静默丢掉**数据行里比表头多的列（BUG-064）。
+
+    ```python
+    n = len(headers)       # <- 只按表头算列数
+    ```
+
+    于是 `render(["角色"], [["佩洛伊斯", "60"]])` **只显示「角色」那一列** ——
+    第二列（60）**消失了**，而读的人以为那就是全部数据。
+
+    **表格里「静默丢数据」是最坏的一种。**
+    """
+
+    def _t(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import table
+        return table
+
+    def test_extra_columns_are_shown(self):
+        t = self._t()
+        lines = t.render(["角色"], [["佩洛伊斯", "60"]])
+        joined = " ".join(lines)
+        self.assertIn("60", joined,
+                      "数据行里的第二列被丢了：{!r}".format(lines))
+        self.assertIn("佩洛伊斯", joined, "第一列也没了：{!r}".format(lines))
+
+    def test_no_rows_keeps_header_width(self):
+        """没有数据行时按表头算，不许因为 `max([])` 炸。"""
+        t = self._t()
+        lines = t.render(["角色", "等级"], [])
+        self.assertGreaterEqual(len(lines), 1)
+        self.assertIn("角色", lines[0])
