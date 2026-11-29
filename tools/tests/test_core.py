@@ -3644,7 +3644,10 @@ class TestNoNewGhostStates(unittest.TestCase):
     于是 `if not m.go_to("驱动盘拆解页")` **恒真**，
     拆解/弃置链路在干净安装上必然失败 —— 而作者本机因为有指纹文件「能跑」。
 
-    ## 现在还剩 3 个（2026-11-29 一天清掉 7 个）
+    ## 现在还剩 2 个 + 1 个「本来就不存在」
+
+    `代理人培训` / `音擎强化面板` 是**真缺锚点**；
+    `音擎详情` **不是缺锚点，是根本没有这个屏幕**（见 `ROUTING_ONLY` 的说明）。
 
     ## **`音擎详情` 可能根本不该存在**（2026-11-29 真机）
 
@@ -3706,9 +3709,27 @@ class TestNoNewGhostStates(unittest.TestCase):
     """
 
     #: 已知没有锚点的状态。**只许减少，不许增加。**
+    #: **真的缺锚点**的状态 —— 应该能到，但 `describe()` 认不出。
+    #: 补的时候要开游戏抓 OCR，把常驻文字填进 `anchors.py`。
     KNOWN_GHOSTS = {
-        "代理人培训", "音擎强化面板", "音擎详情",
+        "代理人培训", "音擎强化面板",
     }
+
+    #: **纯路由节点** —— 它们**本来就不是屏幕**，`describe()` 永远不该返回它们。
+    #:
+    #: `音擎详情`（2026-11-29 真机查清）：状态机把它当枢纽（5 进 5 出），
+    #: 而真相是**音擎详情永远是内嵌的右侧面板**：
+    #:
+    #:     装备页    -> 点音擎位      -> describe() 还是「装备页」，右侧出详情
+    #:     音擎回收  -> 点网格格子    -> describe() 还是「音擎回收」，右侧出详情
+    #:
+    #: 两条路都验过。所以那 10 条转移**是路由，不是屏幕跳转** ——
+    #: 保留它们是对的（`go_to` 要靠它们规划路径），
+    #: 但**不该**因为「`describe()` 认不出」就把它记成幽灵。
+    #:
+    #: **这两种情况必须分开**：一个是「缺东西」，一个是「本来就不存在」。
+    #: 混在一起，补锚点的时候会去找一个**根本没有的屏幕**。
+    ROUTING_ONLY = {"音擎详情"}
 
     def _diff(self):
         import sys
@@ -3722,7 +3743,8 @@ class TestNoNewGhostStates(unittest.TestCase):
 
     def test_no_new_ghost_targets(self):
         names, dsts, _ = self._diff()
-        ghosts = dsts - names
+        # **路由节点不算幽灵** —— 它们本来就不是屏幕。
+        ghosts = dsts - names - self.ROUTING_ONLY
         new = ghosts - self.KNOWN_GHOSTS
         self.assertEqual(new, set(),
                          f"新出现了没有锚点的目标状态：{sorted(new)}\n"
