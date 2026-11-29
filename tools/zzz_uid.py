@@ -45,6 +45,7 @@ import json
 import pathlib
 import sys
 import urllib.request
+import time
 import enc  # noqa: E402,F401  —— 修控制台编码（BUG-111）
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
@@ -60,11 +61,48 @@ def _norm_loose(s: str) -> str:
     return t.replace(" ", "").strip()
 
 
-def fetch(uid: str, timeout: int = 40) -> dict:
+def fetch(uid: str, timeout: int = 40, retries: int = 3) -> dict:
+    """拉第三方 API。**带重试和退避**（BUG-095，2026-12-01）。
+
+    ## 原来 0 重试 0 退避
+
+    ```python
+    with urllib.request.urlopen(req, timeout=timeout):
+        return json.loads(...)
+    ```
+
+    **单发，一次失败就 exit 3。** 而这是**第三方 API** ——
+    抖动、限流、临时 5xx 都是**常态**，不是「配置错了」。
+
+    **`zzz_uid` 是只读核对工具**（不花电量、不点游戏），
+    重试的代价几乎为零，而不重试的代价是「用户再跑一遍」。
+
+    ## 现在
+
+    3 次，退避 1s / 2s / 4s。**最后一次的异常原样抛出** ——
+    调用方看到的还是 `fetch()` 失败，只是**不再因为一次抖动就失败**。
+    """
     url = API + str(uid).strip()
-    req = urllib.request.Request(url, headers={
-        "User-Agent": "zzz-host/1.0", "Accept": "application/json"})
+    last_err = None
+    for attempt in range(max(1, retries)):
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "zzz-host/1.0", "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception as e:
+            last_err = e
+            if attempt + 1 < max(1, retries):
+                _wait = 2 ** attempt          # 1s / 2s / 4s
+                print(f"  ⚠ API 第 {attempt + 1} 次失败（{type(e).__name__}），"
+                      f"{_wait}s 后重试")
+                time.sleep(_wait)
+    if last_err is not None:
+        raise last_err
+    # 兜底（retries<=0 的怪输入）
     try:
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "zzz-host/1.0", "Accept": "application/json"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
     except Exception as e:
