@@ -444,12 +444,34 @@ class Vision:
 
     def wait_still(self, region: Region | None = None, quiet: float = 0.3,
                    timeout: float = 8.0, thresh: float = 3.0) -> bool:
-        prev = self.frame(force=True) if region is None else self.crop(region)
+        # **两条分支都必须 `frame(force=True)`**（BUG-067，2026-11-30）。
+        #
+        # 原来带 region 的分支用 `self.crop(region)` —— 而 `crop` 内部是
+        # `self.frame()`（**不带 force**），会走缓存：
+        #
+        #     _cache_ms = 120ms         <- 缓存周期
+        #     time.sleep(0.08)          <- 轮询间隔 80ms
+        #
+        # **80 < 120** -> 每一轮读到的都是**同一帧缓存** -> `diff` 恒 0 ->
+        # `last` 永不更新 -> `quiet`(0.3s) 一到就 `return True`。
+        #
+        # 于是 **`wait_still(region=...)` 永远「已静止」** ——
+        # 它存在的意义就是「等画面停下来」，而它**从不等待**。
+        #
+        # 现在：两条分支都拿新帧，region 只是**切一下**。
+        def _snap():
+            img = self.frame(force=True)
+            if region is None:
+                return img
+            x0, y0, x1, y1 = region
+            return img[y0:y1, x0:x1]
+
+        prev = _snap()
         last = time.time()
         t0 = time.time()
         while time.time() - t0 < timeout:
             time.sleep(0.08)
-            cur = self.frame(force=True) if region is None else self.crop(region)
+            cur = _snap()
             if float(np.abs(cur.astype("float32") - prev.astype("float32")).mean()) > thresh:
                 last = time.time()
             prev = cur

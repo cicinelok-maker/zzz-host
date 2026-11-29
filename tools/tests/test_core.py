@@ -15180,3 +15180,57 @@ class TestNoControlCharsInSource(unittest.TestCase):
             found, [],
             "源码里有控制字符 —— 它们**不会报错**，但会让 "
             "`splitlines()` 算的行号整体偏掉：\n  " + "\n  ".join(found))
+
+
+class TestWaitStillActuallyWaits(unittest.TestCase):
+    """`wait_still(region=...)` 必须**真的等**（BUG-067）。
+
+    ## 病
+
+    ```python
+    prev = ... else self.crop(region)      # crop 内部 frame() 不带 force
+    while ...:
+        time.sleep(0.08)                   # 轮询 80ms
+        cur  = ... else self.crop(region)  # <- 读到的还是同一帧缓存
+        if diff > thresh: last = ...
+    ```
+
+    `_cache_ms = 120` ms > 轮询间隔 80 ms -> **每轮都是同一帧** ->
+    `diff` 恒 0 -> `last` 永不更新 -> `quiet`(0.3s) 一到就 `return True`。
+
+    **`wait_still(region=...)` 永远「已静止」** —— 而它存在的意义
+    就是「等画面停下来」。**它从不等待。**
+
+    ## 这条守什么
+
+    `wait_still` 的函数体里**必须调用 `frame(force=True)`** ——
+    拿缓存帧的话，「画面有没有变」这个问题就没法回答。
+    """
+
+    def test_wait_still_forces_a_new_frame(self):
+        import ast
+        import pathlib
+        src = _code((pathlib.Path(__file__).resolve().parent.parent
+                     / "core" / "vision.py").read_text(encoding="utf-8"))
+        tree = ast.parse(src)
+        fn = None
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "wait_still":
+                fn = node
+                break
+        self.assertIsNotNone(fn, "找不到 wait_still")
+
+        forced = []
+        for n in ast.walk(fn):
+            if not isinstance(n, ast.Call):
+                continue
+            if getattr(n.func, "attr", None) != "frame":
+                continue
+            for kw in n.keywords or []:
+                if kw.arg == "force" and isinstance(kw.value, ast.Constant) \
+                        and kw.value.value is True:
+                    forced.append(n.lineno)
+        self.assertTrue(
+            forced,
+            "`wait_still` 里没有 `frame(force=True)` —— "
+            "它拿的是缓存帧，那「画面有没有变」永远答不出来")

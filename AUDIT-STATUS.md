@@ -4940,3 +4940,83 @@ P4  4 / 6（+2 判定）
 已 121 / 144 条有结论
 ```
 
+## P3 第十四批：`wait_still` 从来不等待
+
+## BUG-067 `wait_still(region=...)` 恒判静止 —— **修了**
+
+```python
+prev = self.frame(force=True) if region is None else self.crop(region)
+while time.time() - t0 < timeout:
+    time.sleep(0.08)                                      # 轮询 80ms
+    cur  = self.frame(force=True) if region is None else self.crop(region)
+    if diff(cur, prev) > thresh: last = time.time()
+```
+
+**`self.crop(region)` 内部是 `self.frame()`（不带 `force`）**，会走缓存：
+
+```
+_cache_ms = 120ms       <- 缓存周期
+轮询间隔  = 80ms
+```
+
+**80 < 120** -> 每一轮读到的都是**同一帧缓存** -> `diff` 恒 0 ->
+`last` 永不更新 -> **`quiet`(0.3s) 一到就 `return True`**。
+
+**`wait_still(region=...)` 永远「已静止」** —— 而它存在的意义**就是等画面停下来**。
+**它从不等待。**
+
+### 这条特别值得记：**我刚在几处用了 `wait_still`**
+
+这几轮我修 BUG-004 / BUG-070 时都写了 `vs.wait_still(quiet=..., timeout=...)`
+—— **那些都是不带 `region` 的**（走 `frame(force=True)` 分支，是对的）。
+
+**但如果有哪一处传了 `region`，它就是空操作。**
+
+**修法**：两条分支都 `frame(force=True)`，`region` 只负责**切一下**：
+
+```python
+def _snap():
+    img = self.frame(force=True)
+    if region is None:
+        return img
+    x0, y0, x1, y1 = region
+    return img[y0:y1, x0:x1]
+```
+
+**变异验证**：把 `frame(force=True)` 改回 `frame()` -> `run_tests exit=1`。
+
+## BUG-066 `template_at` 的 clamp 硬编码 1920x1080 —— **已修（被分辨率闸覆盖）**
+
+```python
+min(1920, x1 + pad), min(1080, y1 + pad)
+```
+
+报告说「1280x720 窗口下无意义」。
+
+**而我第 29 批在 `Ui.start()` 里加了硬检查**：**不是 1920x1080 就 exit 2**。
+
+于是：**能走到 `template_at` 的窗口一定是 1920x1080** ——
+**那个 clamp 现在是正确的边界**（防越界），不再有「分辨率不对时算出无意义区域」的问题。
+
+**修法不是改这行，而是把「分辨率不对」挡在更前面。**
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-067** | **修了**（`region` 分支也用 force 帧）+ 变异验证 |
+| **BUG-066** | **已修**（被 `Ui.start()` 的分辨率闸覆盖） |
+
+测试 651 -> **652**。
+
+**P3 进度：30 / 47。**
+
+---
+
+# 总进度
+
+```
+P0  2 / 2 · P1 23 / 23 · P2 63 / 63 · P3 30 / 47 · P4 4 / 6
+已 123 / 144 条有结论
+```
+
