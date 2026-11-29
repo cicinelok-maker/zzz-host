@@ -251,8 +251,40 @@ class Vision:
         self.occluded = True
 
     def crop(self, region: Region) -> np.ndarray:
+        """按区域裁一帧。
+
+        ## 越界不再「静默返回空」（C5）
+
+        原来是 `return self.frame()[y0:y1, x0:x1]` —— numpy 切片**不校验**：
+        越界部分被静默截掉，**整段都在画面外就返回一个 0 大小的数组**。
+
+        下游 `_ocr_raw` / `find` 拿到空数组会返回「没找到」——
+        **和「这个界面确实没有那个词」长得一模一样**。
+        于是坐标写错 100 px 和「界面上真的没有」分不开，
+        前者会变成永久的「找不到那个按钮」。
+
+        ## 现在
+
+        越界就**clamp 到画面内**并**打一句警告**（每帧最多一次），
+        clamp 完还是空就明确说「整段都在画面外」。
+        `describe()` / `find()` 的行为不变 —— 只是**不再骗人**。
+        """
         x0, y0, x1, y1 = region
-        return self.frame()[y0:y1, x0:x1]
+        f = self.frame()
+        h, w = f.shape[:2]
+        if x0 < 0 or y0 < 0 or x1 > w or y1 > h:
+            _key = (x0, y0, x1, y1)
+            if _key not in getattr(self, "_crop_warned", set()):
+                self._crop_warned = getattr(self, "_crop_warned", set())
+                self._crop_warned.add(_key)
+                print(f"  ⚠ crop 区域越界 {(x0, y0, x1, y1)}（画面 {w}x{h}）"
+                      f"—— 已 clamp，可能读到空")
+            x0, x1 = max(0, min(x0, w)), max(0, min(x1, w))
+            y0, y1 = max(0, min(y0, h)), max(0, min(y1, h))
+            if x1 <= x0 or y1 <= y0:
+                print(f"  ⚠ crop 整段都在画面外 {(x0, y0, x1, y1)} —— 返回空")
+                return f[0:0, 0:0]
+        return f[y0:y1, x0:x1]
 
     def _frame_key(self) -> int:
         return self._frame_id

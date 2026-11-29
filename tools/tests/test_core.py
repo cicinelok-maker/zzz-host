@@ -12595,3 +12595,76 @@ class TestQuotaCountsOnlyRealFarms(unittest.TestCase):
                          f"count_today() 把 ok=False 也算进去了："
                          f"今天共 {len(today)} 条、其中真刷成 {want} 条，"
                          f"而它报 {fl.count_today()}")
+
+class TestCropAndClickBounds(unittest.TestCase):
+    """越界的裁剪/点击要**说出来**，不能静默吞掉（C5 / C6）。
+
+    ## C5 `crop()` 越界静默返回空
+
+    原来是 `return self.frame()[y0:y1, x0:x1]` —— numpy 切片**不校验**。
+    越界部分被静默截掉，**整段都在画面外就返回 0 大小的数组**。
+    下游 `_ocr_raw` / `find` 拿到空数组会返回「没找到」——
+    **和「这个界面确实没有那个词」长得一模一样**。
+    坐标写错 100 px 和「界面上真的没有」分不开。
+
+    ## C6 `click()` 不校验坐标
+
+    原来直接 `tx, ty = self.ox + x, self.oy + y`。坐标算错
+    （常量过期 / 用了别的分辨率的坐标）就会**点在完全无关的地方**，
+    而工具只会觉得「这个按钮没反应」，继续往下走。
+    """
+
+    def test_crop_out_of_bounds_warns(self):
+        import io
+        import contextlib
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import numpy as np
+        from core.vision import Vision
+
+        v = Vision.__new__(Vision)          # 不初始化 OCR
+        v.frame = lambda force=False: np.zeros((1080, 1920, 3), dtype=np.uint8)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            out = v.crop((1900, 1000, 2400, 1500))     # 明显越界
+        self.assertIn("越界", buf.getvalue(),
+                      "越界裁剪没有警告 —— 下游会把「读不到」当成「界面没有」")
+        self.assertEqual(out.shape[0], 80, "应该 clamp 到 1080-1000")
+        self.assertEqual(out.shape[1], 20, "应该 clamp 到 1920-1900")
+
+    def test_crop_fully_outside_says_so(self):
+        import io
+        import contextlib
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import numpy as np
+        from core.vision import Vision
+        v = Vision.__new__(Vision)
+        v.frame = lambda force=False: np.zeros((1080, 1920, 3), dtype=np.uint8)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            out = v.crop((3000, 2000, 3100, 2100))
+        self.assertEqual(out.size, 0, "整段在画面外，应该返回空")
+        self.assertIn("画面外", buf.getvalue(), "整段越界没有说明")
+
+    def test_click_rejects_out_of_bounds(self):
+        import io
+        import contextlib
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.input import Input
+
+        inp = Input.__new__(Input)
+        inp.ox, inp.oy = 0, 0
+        sent = []
+        inp._guard = lambda what: None
+        inp._click_at = lambda tx, ty, **kw: sent.append((tx, ty))
+        # 真 click 会调用内部；我们只关心「越界被丢弃」
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            inp.click(5000, 5000)
+        self.assertEqual(sent, [], "越界坐标被真的点下去了")
+        self.assertIn("越界", buf.getvalue(), "越界点击没有警告")

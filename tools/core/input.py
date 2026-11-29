@@ -295,6 +295,22 @@ class Input:
               hold: float = 0.06, button: str = "left") -> None:
         """点击游戏内坐标。默认参数是实测下来最稳的。"""
         self._guard("点击")
+        # **坐标要校验**（C6）。
+        #
+        # 原来直接 `tx, ty = self.ox + x, self.oy + y` —— 坐标算错（比如某个
+        # 常量过期、或者用了别的分辨率的坐标）就会**点到一个完全无关的地方**，
+        # 而工具只会觉得「这个按钮没反应」，继续往下走。
+        #
+        # `callers` 传的是**游戏内坐标**（1920x1080 标定），越界就是**调用方写错了**。
+        # 这里只警告 + 丢弃，不抛 —— 抛异常会把一次点击失误升级成整个流程崩。
+        if not (0 <= x < 1920 and 0 <= y < 1080):
+            _k = (x, y)
+            if _k not in getattr(self, "_oob_warned", set()):
+                self._oob_warned = getattr(self, "_oob_warned", set())
+                self._oob_warned.add(_k)
+                print(f"  ⚠ click 坐标越界 ({x},{y}) —— 游戏是 1920x1080，"
+                      f"多半是写错了常量。**这次点击已丢弃**")
+            return
         tx, ty = self.ox + x, self.oy + y
         if not user32.SetCursorPos(tx, ty):
             check_send(0, f'鼠标移到 ({x},{y})')
