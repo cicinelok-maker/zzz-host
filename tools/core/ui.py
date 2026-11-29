@@ -158,8 +158,46 @@ class Ui:
             pass
 
     # ---------- 点击 ----------
+
+    def _blocked(self) -> bool:
+        """被遮挡时**不许点**（BUG-050，2026-11-29）。
+
+        ## 为什么这是安全闸，不是洁癖
+
+        `Vision._ensure_foreground()` 在抢不到前台时会把 `self.occluded`
+        标起来，`ui.start()` 也打印「⚠ 抢不到前台 —— 后面截到的可能是别的窗口」——
+        **然后继续跑**。
+
+        而 `click_text` / `click_until` / `click_template` / `click_xy`
+        **完全不看这个标记**。也就是说：
+
+        > **识别层知道「我在读别人的画面」，动作层不知道。**
+
+        后果不是「点了没反应」，是**点在别人的窗口上**：剪贴板里那个词
+        是不是「确认」、坐标落在哪，全靠运气。而 `zzz_disc_cycle --recycle`
+        按下去就是**不可逆拆解**。
+
+        ## 为什么不是 fail-open
+
+        `Vision` 那边查不到窗口状态时是 **fail-closed**（按「被遮挡」处理）。
+        动作层跟着 fail-closed 才一致：**看不见就不动**。
+
+        代价是「游戏真在前台但探测抽风」时会少点几下 —— 那可以重试；
+        反过来点错一次**收不回来**。
+        """
+        if not getattr(self.vs, "occluded", False):
+            return False
+        if not getattr(self, "_blocked_warned", False):
+            self._blocked_warned = True
+            print("  ✘ 游戏窗口被遮挡（或查不到前台状态）—— **这次点击不下发**")
+            print("     识别层已经在读别人的画面了，这时点下去落在哪全靠运气。")
+            print("     把游戏窗口切到最前面再重跑。")
+        return True
+
     def click_text(self, keyword: str, region: Region, *, exact: bool = False,
                    wait: float = 0.35, quiet: bool = True) -> bool:
+        if self._blocked():
+            return False
         hit = self.vs.find(keyword, region, exact=exact)
         if not hit:
             if quiet:
@@ -173,6 +211,8 @@ class Ui:
                     expect_region: Region, expect: str,
                     tries: int = 3, wait: float = 0.4) -> bool:
         """点不到预期结果就重试（界面偶尔不响应第一下）。"""
+        if self._blocked():
+            return False
         for i in range(tries):
             if self.click_text(keyword, region, wait=wait):
                 if self.vs.wait_for(expect_region, expect, timeout=4.0):
@@ -183,6 +223,8 @@ class Ui:
     def click_template(self, name: str, *, wait: float = 0.5,
                        pad: int = 40, fallback_xy: tuple[int, int] | None = None) -> bool:
         """按模板点固定按钮；找不到就退回坐标（如果有给）。"""
+        if self._blocked():
+            return False
         hit = self.vs.template_at(name, pad=pad)
         if hit:
             self.inp.click(hit[0], hit[1], wait=wait)
@@ -193,6 +235,8 @@ class Ui:
         return False
 
     def click_xy(self, x: int, y: int, wait: float = 0.35) -> None:
+        if self._blocked():
+            return False
         self.inp.click(x, y, wait=wait)
 
     # ---------- 滚动 ----------

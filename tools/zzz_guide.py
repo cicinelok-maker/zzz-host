@@ -343,7 +343,11 @@ def current_agent(ui: Ui) -> str:
                 t = (it.get("text") or "").strip()
                 if not t or any(k in t for k in SKIP):
                     continue
-                if re.fullmatch(r"[\u4e00-\u9fa5·]{1,12}", t):
+                # **允许数字**（BUG-001，2026-11-29）：真角色里有「11号」。
+                # 原来 `[\u4e00-\u9fa5·]` 不允许数字，`fullmatch(..., "11号")` 返回 None
+                # —— 于是「11号」的**整个攻略体系都切不到**。
+                # 现在：至少一个汉字 + 允许数字/间隔号。
+                if re.fullmatch(r"(?=.*[\u4e00-\u9fa5])[\u4e00-\u9fa5·0-9]{1,12}", t):
                     return t
         return ""
 
@@ -736,7 +740,8 @@ def read_detail(ui: Ui) -> dict:
             t = txt(it)
             if not t or any(k in t for k in SKIP_ROLE):
                 continue
-            if re.fullmatch(r"[\u4e00-\u9fa5·]{1,12}", t):
+            # **允许数字**（BUG-001）：真角色里有「11号」。
+            if re.fullmatch(r"(?=.*[\u4e00-\u9fa5])[\u4e00-\u9fa5·0-9]{1,12}", t):
                 out["角色"] = t
                 break
         if out["角色"]:

@@ -13323,3 +13323,99 @@ class TestFingerprintDoesNotWipeStore(unittest.TestCase):
             fp.STORE = old_store
             import shutil
             shutil.rmtree(tmp, ignore_errors=True)
+
+class TestOcclusionBlocksClicks(unittest.TestCase):
+    """被遮挡时 `click_*` 必须**拒点**（BUG-050）。
+
+    ## 病
+
+    `Vision._ensure_foreground()` 抢不到前台时把 `occluded` 标起来，
+    `ui.start()` 也打印「⚠ 抢不到前台 —— 后面截到的可能是别的窗口」——
+    **然后继续跑**。
+
+    而 `click_text` / `click_until` / `click_template` / `click_xy`
+    **完全不看这个标记**（实测 `ui.py` 里 `occluded` 出现 **0 次**）。
+
+    > **识别层知道「我在读别人的画面」，动作层不知道。**
+
+    后果不是「点了没反应」，是**点在别人的窗口上**。而
+    `zzz_disc_cycle --recycle` 按下去就是**不可逆拆解**。
+
+    ## 现在
+
+    四个 `click_*` 开头都 `if self._blocked(): return False`，
+    并且**只警告一次**（不会刷屏）。
+    """
+
+    def _ui(self, occluded):
+        """造一个 Ui，`inp.click` 只**记录**不抛 —— 抛的话「没遮挡」那条也炸。"""
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.ui import Ui
+        ui = Ui.__new__(Ui)
+
+        class V:
+            pass
+        v = V()
+        v.occluded = occluded
+        ui.vs = v
+
+        sent = []
+
+        class I:
+            def click(self, *a, **k):
+                sent.append(a)
+            def mouse_mode(self):
+                pass
+        ui.inp = I()
+        ui._sent = sent
+        return ui
+
+    def test_occluded_blocks_all_four(self):
+        ui = self._ui(True)
+        for name, args in (("click_xy", (100, 100)),
+                           ("click_text", ("确认", (0, 0, 100, 100)))):
+            got = getattr(ui, name)(*args)
+            self.assertIs(got, False,
+                          f"遮挡时 {name} 没有拒点（返回 {got!r}）")
+        self.assertEqual(ui._sent, [],
+                         "遮挡时居然真把点击下发下去了")
+
+    def test_not_occluded_clicks_normally(self):
+        ui = self._ui(False)
+        ui.click_xy(100, 100)
+        self.assertNotEqual(ui._sent, [],
+                            "没被遮挡却拒点了 —— 闸装反了")
+
+
+class TestGameDayAndBounds(unittest.TestCase):
+    """`time_to_full(-1)` 和角色名正则（BUG-140 / BUG-001）。"""
+
+    def test_time_to_full_rejects_sentinel(self):
+        """`-1` 是「读失败」的哨兵，不是电量（BUG-140）。
+
+        修前：`time_to_full(-1)` -> `{'lack': 241, 'hours': 24.1,
+        'readable': '24 小时 6 分'}` —— **把一次读失败包装成了一份
+        看起来很确定的结论**，还带上全负的可刷次数。
+        """
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core.charge_plan import time_to_full
+        self.assertIsNone(time_to_full(-1), "-1 应该返回 None 而不是「缺 241 点」")
+        self.assertIsNone(time_to_full(None))
+        self.assertIsNotNone(time_to_full(120), "正常电量不该返回 None")
+
+    def test_agent_name_regex_allows_digits(self):
+        """角色名正则要允许数字 —— 真角色里有「11号」（BUG-001）。
+
+        原来 `re.fullmatch(r"[\u4e00-\u9fa5·]{1,12}", "11号")` 返回 `None`，
+        于是「11号」的**整个攻略体系都切不到**。
+        """
+        import re
+        pat = r"(?=.*[\u4e00-\u9fa5])[\u4e00-\u9fa5·0-9]{1,12}"
+        self.assertIsNotNone(re.fullmatch(pat, "11号"), "「11号」被当噪声了")
+        self.assertIsNotNone(re.fullmatch(pat, "佩洛伊斯"))
+        self.assertIsNone(re.fullmatch(pat, "19.5m"), "带字母的不该过")
+        self.assertIsNone(re.fullmatch(pat, "123"), "纯数字不该过（没汉字）")

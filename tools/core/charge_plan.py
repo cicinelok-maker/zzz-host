@@ -51,8 +51,22 @@ from core.game_cfg import (
 MINUTES_PER_CHARGE = 6
 
 
-def time_to_full(current: int) -> dict:
-    """距离电量满还要多久。"""
+def time_to_full(current: int) -> dict | None:
+    """距离电量满还要多久。**读不到电量时返回 `None`**（BUG-140，2026-11-29）。
+
+    ## 负数是「读失败」的哨兵，不是电量
+
+    调用方读失败时传 `-1`，而这里 `lack = max(0, CHARGE_MAX - (-1))` -> **241**，
+    于是打印「缺 241 点，还要 24 小时 6 分」+ 全负的可刷次数 ——
+    **把一次读失败包装成了一份看起来很确定的结论**。
+
+    实测（修前）：`time_to_full(-1)` ->
+        `{'lack': 241, 'minutes': 1446, 'hours': 24.1, 'readable': '24 小时 6 分'}`
+
+    现在返回 `None`，调用方统一打「电量未知」。
+    """
+    if current is None or current < 0:
+        return None
     lack = max(0, CHARGE_MAX - current)
     total_min = lack * MINUTES_PER_CHARGE
     return {
