@@ -15267,7 +15267,13 @@ class TestEverySetIsCovered(unittest.TestCase):
     """
 
     #: 已知未覆盖的。**只许变少** —— 补完改成 `set()`。
-    KNOWN_GAP = {"山大王"}
+    #:
+    #: **2026-11-30 已清空**：查了官方攻略，`山大王` 是 2.0 的「击破通用」驱动盘，
+    #: 已补进 `橘福福` 和 `琉音`（多个来源一致：山大王4件套是橘福福核心驱动）。
+    #:
+    #: **棘轮现在是「一个都不许漏」** —— 以后往 `vocab.SETS` 加套装，
+    #: 必须同时让它出现在某个角色的 `四件套` 或 `两件套候选` 里。
+    KNOWN_GAP = set()
 
     def test_all_sets_mentioned(self):
         import json
@@ -15308,8 +15314,10 @@ class TestEverySetIsCovered(unittest.TestCase):
         for c in roles.values():
             two |= set(c.get("两件套候选") or [])
 
-        if "山大王" in vocab.SETS:
-            now_covered = "山大王" in four or "山大王" in two
-            if now_covered and "山大王" in self.KNOWN_GAP:
-                self.fail("`山大王` 已经补进角色库了 —— 把这条测试的 "
-                          "`KNOWN_GAP` 改成 `set()`，让棘轮收紧")
+        # 通用版：`KNOWN_GAP` 里任何一个「其实已经被覆盖了」的名字，都该移出去。
+        stale = {n for n in self.KNOWN_GAP
+                 if n in four or n in two or n not in vocab.SETS}
+        if stale:
+            self.fail("这些名字已经不该在 `KNOWN_GAP` 里了（已补进角色库，"
+                      "或已不在 `vocab.SETS`）—— 把棘轮收紧：\n  "
+                      + "\n  ".join(sorted(stale)))
