@@ -355,7 +355,10 @@ def go_to(ui: Ui, keyword: str, max_pages: int = 12,
     # **命中左栏类别就先切过去**（右边随之只剩该类别的任务）
     if kw in LEFT_RAIL:
         print(f"  左栏切到「{kw}」")
-        _pick_rail(vs, kw)
+        # **返回值不能丢**（BUG-111 的同类，2026-11-29）。
+        # 切不过去右边还是上一个类别的内容 —— 接着扫就是**在错的类别里找**。
+        if not _pick_rail(vs, kw):
+            print(f"  ⚠ **没切到「{kw}」** —— 下面扫到的可能不是这个类别的任务")
         inp.move(1000, 700)
         time.sleep(0.25)
         for _ in range(12):
@@ -444,7 +447,14 @@ def go_to(ui: Ui, keyword: str, max_pages: int = 12,
     if kw and kw not in LEFT_RAIL:
         for cat in ("实战模拟室", "区域巡防", "专业挑战室", "恶名狩猎"):
             print(f"  在「{cat}」里找「{kw}」…")
-            _pick_rail(vs, cat)
+            # **切不过去就跳过这一类别**（BUG-111 的同类，2026-11-29）。
+            #
+            # 原来无条件往下扫 —— 而没切过去时右侧还是**上一个类别**的内容，
+            # 于是「在这个类别里找」变成了「在上一个类别里又找了一遍」。
+            # 最后报「4 个类别都翻遍了也没找到」，**而目标可能就在其中**。
+            if not _pick_rail(vs, cat):
+                print(f"  ⚠ 没切到「{cat}」—— **跳过**（不是「这里没有」）")
+                continue
             inp.move(1000, 700)
             time.sleep(0.25)
             for _ in range(12):
@@ -550,7 +560,15 @@ def list_all(ui: Ui, max_pages: int = 10) -> int:
     total = 0
     for cat in ("实战模拟室", "区域巡防", "专业挑战室", "恶名狩猎"):
         print(f"\n【{cat}】")
-        _pick_rail(vs, cat)
+        # **_pick_rail 有返回值，原来被丢了**（BUG-111，2026-11-29）。
+        #
+        # 它切不过去时右侧还显示**上一类别**的内容 —— 于是「专业挑战室」
+        # 那一段要么空白，要么把「恶名狩猎」的条目挂到它名下。
+        # 两种情况都让 `--list` 的输出**看起来像「这一类别没有目标」**。
+        if not _pick_rail(vs, cat):
+            print(f"  ⚠ **没切到「{cat}」** —— 这一段跳过")
+            print(f"     （这不是「{cat} 里没有目标」，是**没切过去**）")
+            continue
         inp.move(1000, 700)
         time.sleep(0.25)
         for _ in range(12):
@@ -604,6 +622,10 @@ def list_all(ui: Ui, max_pages: int = 10) -> int:
             keep.append(nm)
         for nm in keep:
             print(f"    {nm}")
+        # **这一段一个都没读到** —— 别让人以为「这一类别没有目标」
+        if not keep:
+            print(f"  ⚠ 「{cat}」这一段**什么都没读到**")
+            print("     不是「这一类别没有目标」，是没读出来（面板没加载 / 认错区域）")
         total += len(keep)
     print(f"\n  共 {total} 个目标。要真去某个："
           f"\n    python tools/zzz_agent_plan.py <角色> --go <目标名>")

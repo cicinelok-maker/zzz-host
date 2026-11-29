@@ -1031,6 +1031,23 @@ def main() -> int:
     # 攻略数据是「读缺口」的唯一来源，**完整性优先于速度**。
     d = read_detail_all(ui)
 
+    # **一个分节都没读到 = 读失败，不是「需求为 0」**（BUG-006，2026-11-29）。
+    #
+    # `read_detail_all()` 有两条路径会返回空结构：
+    #   · 找不到表头            -> `if not heads: return out`（L687 附近）
+    #   · 表头凑不齐三列        -> `if len(col) < 3: return out`（L717 附近）
+    #
+    # 而 `main` 原来**两个分支都直接 return 0** —— 于是
+    # 「这个角色什么都不要」和「页面没加载出来」**长得一模一样**，
+    # 下游拿到空分节会当成「已毕业」。
+    #
+    # 8 = 读不到数据。**放在两个分支之前**，`--json` 和人类文本都受保护。
+    if not (d.get("分节") or []):
+        print()
+        print("  ✘ **一个分节都没读到** —— 这不是「没有需求」，是读失败")
+        print("     可能原因：明细页没加载出来 / 表头没凑齐三列 / 认错了区域")
+        print("     重跑一次；连续失败就把当前截图发出来看看。")
+        return 8
     if args.json or args.out:
         s = json.dumps(d, ensure_ascii=False, indent=2)
         if args.out:

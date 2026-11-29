@@ -14780,3 +14780,56 @@ class TestJsonOutputIsPure(unittest.TestCase):
         self.assertGreater(i_sum, 0, "找不到 log.summary()")
         self.assertLess(i_sum, i_json,
                         "`log.summary()` 在 JSON **之后** —— stdout 不是纯 JSON")
+
+
+class TestEmptyReadIsNotZeroDemand(unittest.TestCase):
+    """「读不到」和「什么都不用做」必须分开（BUG-006 / BUG-111）。
+
+    这是整轮里反复出现的同一个病，换了个地方长出来：
+
+    | 条目 | 表现 |
+    |---|---|
+    | BUG-140 | 电量 `-1` 被当真实值 |
+    | BUG-077 | 读不到 = 养满了 |
+    | BUG-013 | 读空也写盘 |
+    | **BUG-006** | `read_detail_all` 返回空结构 -> `main` 仍 `return 0` |
+    | **BUG-111** | `_pick_rail` 切失败 -> 那一段空白，看着像「没有目标」 |
+    """
+
+    def _code_of(self, name):
+        import pathlib
+        return _code((pathlib.Path(__file__).resolve().parent.parent
+                      / name).read_text(encoding="utf-8"))
+
+    def test_guide_empty_sections_is_not_success(self):
+        """`zzz_guide` 读不到分节要 exit 8，两个分支都要护住。"""
+        src = self._code_of("zzz_guide.py")
+        i = src.find("read_detail_all(ui)")
+        self.assertGreater(i, 0, "找不到 read_detail_all")
+        # 从那里到 `if args.json or args.out:` 之间必须有闸
+        j = src.find("args.json or args.out", i)
+        self.assertGreater(j, i, "找不到 --json 分支")
+        between = src[i:j]
+        self.assertIn("分节", between,
+                      "`read_detail_all` 和 `--json` 分支之间没有「分节为空」的检查 —— "
+                      "读不到会当成「没有需求」")
+        self.assertIn("return 8", between,
+                      "分节为空时没返回 8（读不到数据）")
+
+    def test_agent_plan_checks_pick_rail(self):
+        """`_pick_rail` 有返回值，不许丢掉。"""
+        src = self._code_of("zzz_agent_plan.py")
+        # 找 list_all 里的 `_pick_rail(vs, cat)`
+        i = src.find("_pick_rail(vs, cat)")
+        self.assertGreater(i, 0, "找不到 _pick_rail(vs, cat)")
+        line_start = src.rfind("\n", 0, i) + 1
+        line = src[line_start:src.find("\n", i)]
+        self.assertTrue(line.strip().startswith("if not _pick_rail"),
+                        f"`_pick_rail` 的返回值被丢了：{line.strip()!r} —— "
+                        f"切不过去时那一段会空白，看着像「没有目标」")
+
+    def test_agent_plan_reports_empty_category(self):
+        """空类别要说「没读到」，不能静默留白。"""
+        src = self._code_of("zzz_agent_plan.py")
+        self.assertIn("什么都没读到", src,
+                      "`--list` 的空类别没有明确提示 —— 留白会被当成「没有目标」")
