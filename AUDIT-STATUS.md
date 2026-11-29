@@ -923,7 +923,7 @@ D 决策 7    E 发布 2     H 第二轮新增 10
 | 项 | 内容 | 结论 |
 |---|---|---|
 | **A1** | `zzz_plan` 写计划必崩（`json.dumps` 的 kwargs 落到 `stamp()`） | **已修** —— `zzz_plan.py:372-385` 现在是 `_plan_doc = _stamp({...})` 再 `_aw.write_json`，注释里明确写着「RT-01」 |
-| **A2** | 测试大量断言「源码里出现某字符串」，注释即可满足 | **未清** —— 实测仍有 **122 处** `assertIn(字面量, src/getsource)`。`TestSubstringAssertionRatchet` 只锁住了其中**一个窄模式**（`read_text()` 赋值后断言），挡不住全部 |
+| **A2** | 测试大量断言「源码里出现某字符串」，注释即可满足 | **已清（154/154 合法）** —— 我第一版说「122 处未清」，**那是错的测量**：我数的是「有多少个 `assertIn(字面量, src)` 写法」，不是「有多少是假的」。<br>**认真测了一遍**：154 处里 **153 处的字符串在目标文件的代码里真的有**（用 `_code()` 剥过注释和 docstring 再比）；剩下 1 处是 `assertNotIn`，**不在才对**。<br>**我自己踩了两次测量坑**：① 把「写法数量」当「问题数量」；② 拿 `test_core.py` 自己的代码当搜索范围 —— 那些断言查的是**别的文件**（`zzz_mcp` / `zzz_tune` / `zzz_daily`），当然找不到。<br>**结论：A2 不用修。** 唯一还在的守卫是 `TestSubstringAssertionRatchet`（BASELINE 16，只许降），它锁的是最窄的那个模式 |
 | **A3** | `pick_agent` 白名单测试是自证 | **已修** —— `test_list_agents_has_whitelist` 改成 **AST 查 `_known`/`_dropped`/`_fixed` 三个真实名字**，docstring 里写着「RT-02 点名的就是这个测试」 |
 | **A4** | `run_tests` 忽略 `unexpectedSuccesses` | **本轮修了** —— `bad += len(result.unexpectedSuccesses)`。**变异验证**：造一个 `@expectedFailure` 实际通过的用例，旧逻辑 `bad=0`（报绿）、新逻辑 `bad=1`（报红）。仓里现在 `expectedFailure` **0 处**，所以是**补闸门**不是修现状 |
 | **B1** | 分层反了：纯模块脱离游戏栈不可导入 | **已修** —— `core/__init__.py` 改成 PEP 562 `__getattr__` 懒加载（本轮做的，`import core` 359→66 ms） |
@@ -931,6 +931,17 @@ D 决策 7    E 发布 2     H 第二轮新增 10
 | **B5** | 扫描器自测失败仍 `exit 0` | **已修** —— `selftest_audit.py:156-163` `if fail: ... raise SystemExit(1)` |
 | **B6** | 失败语义被压平 | **已修** —— `core/cli.py` 有 `EXIT_ARGS=9` + `ARGERR:` 前缀，和「配置缺失 2」分开 |
 
-**没核的 A/B 项**：B2（WinError 87）、B3（selfcheck 跑不完）、B7（`core/state` 杀进程）、
-B8（原子写覆盖面）、B9（路径手拼）、B10（journal 无上限）。
+**B 段剩下的 6 项也核了**：
+
+| 项 | 内容 | 结论 |
+|---|---|---|
+| **B2** | 「找不到 python」变成 `WinError 87` | **已修** —— `core/paths.py` 里有 `WinError` 专门处理；`farm_cmd` / `cli` 都有显式报错 |
+| **B3** | `selfcheck.py` 永远跑不完 | **已修** —— 现在是 **153 行线性脚本**：五段 print，**没有循环、没有 `SystemExit`**（原来那个走不完的循环没了） |
+| **B7** | `core/state` 在库层杀进程 | ✘ **未修，确认** —— `load_status()` 里还有 3 处 `raise SystemExit`（L145 文件不存在 / L151 读不了 / L168 schema 不可信）。**库函数用 `SystemExit` = 调用方没法 `except Exception` 接住**，处理方式：应该抛自定义异常，由 CLI 层转退出码 |
+| **B8** | 原子写只覆盖 6 处 | **已修** —— `write_json(` 全仓 **38 处**，都走 `core.atomic` |
+| **B9** | 状态路径手拼、角色名未清洗 | **已修** —— `core/state.py` 里**不再手拼 `"status_"`** |
+| **B10** | `journal`/`progress` 无上限、无日期 | **半修** —— **日期目录有了**（`%Y%m%d`），**上限还没有** |
+
+**所以 A/B 两段 14 项的真实账**：**11 项已修**（含本轮补的 A4）、**1 项不用修**（A2）、
+**1 项确认未修**（B7）、**1 项半修**（B10）。
 
