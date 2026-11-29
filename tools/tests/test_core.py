@@ -14833,3 +14833,71 @@ class TestEmptyReadIsNotZeroDemand(unittest.TestCase):
         src = self._code_of("zzz_agent_plan.py")
         self.assertIn("什么都没读到", src,
                       "`--list` 的空类别没有明确提示 —— 留白会被当成「没有目标」")
+
+
+class TestBatchModeReportsFailure(unittest.TestCase):
+    """批量跑全部失败也 exit 0 —— 最坏的一类「报成功」（BUG-143 / 141 / 142）。
+
+    ## BUG-143
+
+    ```python
+    if r.returncode != 0:
+        print(f"  返回 {r.returncode}，继续下一个")     # 只打印
+    ...
+    return 0                                            # 恒 0
+    ```
+
+    `--from-targets` 是「**下班前挂着跑**」的用法 ——
+    第二天早上看到 `exit 0` 会以为**都成功了**，**实际一个都没跑成**。
+
+    ## BUG-141
+
+    `one_dragon_python()` 找不到时返回 **空串**，而 4 个工具直接
+    `subprocess.run([PY, "-u", ...])` —— 抛的是
+    `PermissionError: [WinError 5]` / `FileNotFoundError`，
+    **看不出是「没装 OneDragon」**。
+
+    ## BUG-142
+
+    批量入口原来**没有 timeout** —— 一个卡死的子进程让整批永远停在那。
+    （已修：`timeout=7200`。）
+    """
+
+    def _code_of(self, name):
+        import pathlib
+        return _code((pathlib.Path(__file__).resolve().parent.parent
+                      / name).read_text(encoding="utf-8"))
+
+    def test_from_targets_returns_nonzero_on_failure(self):
+        """有角色失败时 `run_from_targets` 必须返回非 0。"""
+        src = self._code_of("zzz_daily.py")
+        i = src.find("def run_from_targets")
+        self.assertGreater(i, 0, "找不到 run_from_targets")
+        j = src.find("\ndef ", i + 10)
+        body = src[i:j if j > 0 else len(src)]
+        self.assertIn("failed", body,
+                      "`run_from_targets` 没有累计失败 —— 全失败也会 exit 0")
+        self.assertIn("if failed:", body,
+                      "`run_from_targets` 末尾没有「有失败就返回非 0」")
+
+    def test_batch_has_timeout(self):
+        """批量入口必须有 timeout（BUG-142）。"""
+        src = self._code_of("zzz_daily.py")
+        i = src.find("def run_from_targets")
+        body = src[i:i + 4000]
+        self.assertIn("timeout=", body,
+                      "批量入口没有 timeout —— 一个卡死的子进程会让整批永远停着")
+
+    def test_tools_guard_missing_od_python(self):
+        """裸用 `PY` 的工具必须在 main() 里拦一下空串（BUG-141）。"""
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        for name in ("zzz_daily.py", "zzz_disc_daily.py", "zzz_disc_train.py"):
+            # [_]code() 只收字符串或模块/函数，不收 Path
+            src = _code((root / name).read_text(encoding="utf-8"))
+            i = src.find("def main(")
+            self.assertGreater(i, 0, f"{name} 找不到 main()")
+            body = src[i:i + 2500]
+            self.assertIn("if not PY:", body,
+                          f"{name} 里 `PY` 可能是空串，而 main() 没拦 —— "
+                          f"`subprocess.run([\"\", ...])` 抛出的是看不懂的错")

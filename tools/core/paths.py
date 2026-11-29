@@ -241,3 +241,37 @@ def require_python() -> str:
     print("    3 验证：python tools/check_config.py", file=_sys.stderr)
     print("=" * 62, file=_sys.stderr)
     raise SystemExit(2)
+
+
+def require_one_dragon_python() -> str:
+    """**要么给出真路径，要么明确失败**（BUG-141，2026-11-29）。
+
+    ## 病
+
+    `one_dragon_python()` 找不到时返回 **`""`**，而 7 个调用方直接把
+    它当 exe 用：
+
+    ```python
+    PY = one_dragon_python()
+    subprocess.run([PY, "-u", ...])      # ["" , "-u", ...] -> 报个看不懂的错
+    ```
+
+    空串当可执行文件，`subprocess` 抛的是
+    `PermissionError: [WinError 5]` 或 `FileNotFoundError` ——
+    **看不出是「没装 OneDragon」**。
+
+    ## 这个函数
+
+    实在找不到就 **`SystemExit(2)`**（配置缺失）并说清楚该做什么。
+    想**探测**而不退出的（`check_config` / `selfcheck`）继续用
+    `one_dragon_python()` 那个返回空串的版本。
+    """
+    p = one_dragon_python()
+    if p:
+        return p
+    raise SystemExit(
+        "找不到 OneDragon 的 python.exe —— 所有要 OCR 的工具都跑不了。\n"
+        "  修法（二选一）：\n"
+        "    ① 设环境变量 ZZZ_PYTHON 指向 OneDragon 的 python.exe\n"
+        "    ② 在 config.json 里写 \"zzz_python\": \"...OneDragon.../.venv/Scripts/python.exe\"\n"
+        "  查现状：python tools/check_config.py")

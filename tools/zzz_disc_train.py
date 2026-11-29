@@ -176,6 +176,21 @@ def upgrade_disc(slot: int, agent: str) -> tuple[bool, str]:
 
 
 def main() -> int:
+    # **找不到 OneDragon 的 python 就别往下跑**（BUG-141，2026-11-29）。
+    #
+    # `PY` 是模块级常量 `PY = one_dragon_python()`，找不到时是**空串** ——
+    # 而后面 `subprocess.run([PY, "-u", ...])` 会抛
+    # `PermissionError: [WinError 5]` 或 `FileNotFoundError`，
+    # **看不出是「没装 OneDragon」**。
+    #
+    # 这里提前拦：2 = 配置缺失，**配好环境重试有用**。
+    if not PY:
+        print("✘ 找不到 OneDragon 的 python.exe —— 这个工具跑不了")
+        print("  修法（二选一）：")
+        print("    ① 设环境变量 ZZZ_PYTHON 指向它的 python.exe")
+        print('    ② 在 config.json 里写 "zzz_python": ".../.venv/Scripts/python.exe"')
+        print("  查现状：python tools/check_config.py")
+        return 2
     ap = _Parser(destructive=True)
     # **默认角色只有一个真相**：`core.game_cfg.DEFAULT_AGENT`（E16）。
     # 写死作者自己的角色名，朋友的机器上会去操作一个不存在的角色。

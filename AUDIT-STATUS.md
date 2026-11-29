@@ -3480,3 +3480,86 @@ machine.run(tr):   for a in tr.actions                     # 动作数有限
 - 或者**干脆不写**（不覆盖好数据）
 - **绝不静默当成 0 / 空 / 成功**
 
+## P3 第一批：批量「报成功」+ 空串当 exe
+
+审计文档的 `## 五-P3` 段**实际有 62 条**，而且**里面混着标 (P2) 的严重问题**。
+先挑两条最狠的。
+
+## BUG-143 `--from-targets` 全部失败也 exit 0 —— **修了**
+
+```python
+for i, a in enumerate(agents, 1):
+    r = subprocess.run(cmd, ...)
+    if r.returncode != 0:
+        print(f"  ⚠ {a} 返回 {r.returncode}，继续下一个")    # 只打印
+...
+return 0                                                      # 恒 0
+```
+
+**`--from-targets` 是「下班前挂着跑」的用法** ——
+第二天早上看到 `exit 0` 会以为**都成功了**，**实际一个都没跑成**。
+
+**修法**：累计 `failed`（含**超时**，记 `-1`），末尾：
+
+```python
+if failed:
+    print(f"  ✘ {len(failed)}/{len(agents)} 个角色失败：...")
+    return 1
+return 0
+```
+
+## BUG-141 `one_dragon_python()` 返回空串当 exe 用 —— **修了**
+
+```python
+def one_dragon_python() -> str:
+    ...
+    return ""          # 找不到时
+```
+
+7 处把它当可执行文件：
+
+```
+check_config.py:47     ✓ 已判空
+selfcheck.py:20        （只检查语法，不用它跑）
+smoke_test.py:18       ✓ `_OD_PY or sys.executable`
+zzz_daily.py:41        ✗ 裸用
+zzz_disc_daily.py:75   ✗ 裸用
+zzz_disc_train.py:61   ✗ 裸用
+zzz_farm_plan.py:541   ✗ 裸用（但它是**函数内局部变量**）
+```
+
+**空串当 exe** 抛的是 `PermissionError: [WinError 5]` 或 `FileNotFoundError` ——
+**看不出是「没装 OneDragon」**。
+
+**修法**：
+1. `core/paths.py` 加 `require_one_dragon_python()` —— 找不到就 `SystemExit(2)` + 说清怎么修
+2. **三个裸用的工具**（`zzz_daily` / `zzz_disc_daily` / `zzz_disc_train`）在 `main()` 开头加闸 -> **exit 2**
+
+## 修的时候我自己犯了两个错
+
+**① 给 `zzz_farm_plan` 也加了闸 —— 结果 `--help` 就红。**
+
+它的 `PY` 是**函数内局部变量**（L556 / L627），不是模块级。我在 `main()` 里引用它
+-> `NameError` -> `test_help_zero_side_effects` 报 `zzz_farm_plan.py: exit=1`。
+
+**撤掉了。** 那两处自己在函数内，会自然拿到 `PY`，不需要全局闸。
+
+**② PowerShell 的反引号把 Python 代码吃了。**
+
+我写撤销脚本时，注释里有 ``` `return 2` ``` —— 而 PowerShell 的 ``` `r ```
+是**回车**，于是 `return` 变成了 `eturn`，脚本 `SyntaxError`。
+
+**教训**：带反引号的补丁**别用 PowerShell here-string 落盘**，用 `write` 工具。
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-143** | **修了**（累计失败 + 超时，末尾返 1） |
+| **BUG-141** | **修了**（`require_` 版 + 3 个工具加闸） |
+| **BUG-142** | **已修**（`timeout=7200` 早就在了） |
+
+测试 641 -> **644**。
+
+**P3 进度：3 / 62。**
+

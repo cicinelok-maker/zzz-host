@@ -243,6 +243,15 @@ def run_from_targets(agents: list[str], run_it: bool, max_n: int = 0) -> int:
     print("=" * 62)
     print(f"批量养成：{len(agents)} 个角色")
     print("=" * 62)
+    # **每个角色的失败要累计**（BUG-143，2026-11-29）。
+    #
+    # 原来只 `print(f"⚠ {a} 返回 {code}")` 然后**继续下一个**，
+    # 函数末尾**无条件 `return 0`** ——
+    # 于是 `--from-targets` **全部失败也 exit 0**。
+    #
+    # 这是最坏的一类 bug：`--from-targets` 是「下班前挂着跑」的用法，
+    # 第二天早上看到 exit 0 会以为**都成功了**，实际一个都没跑成。
+    failed: list[tuple[str, int]] = []
     for i, a in enumerate(agents, 1):
         print()
         print(f"[{i}/{len(agents)}] {a}")
@@ -261,13 +270,20 @@ def run_from_targets(agents: list[str], run_it: bool, max_n: int = 0) -> int:
             r = subprocess.run(cmd, cwd=str(BASE), timeout=7200)
         except subprocess.TimeoutExpired:
             print(f"  ⚠ {a} 超过 2 小时没结束，已放弃它，继续下一个")
+            failed.append((a, -1))          # -1 = 超时
             continue
         if r.returncode != 0:
             print(f"  ⚠ {a} 返回 {r.returncode}，继续下一个")
+            failed.append((a, r.returncode))
     print()
     print("=" * 62)
     print("批量结束。看进度：python tools/zzz_who.py")
     print("=" * 62)
+    # **有失败就不是成功**（BUG-143）。
+    if failed:
+        print(f"  ✘ {len(failed)}/{len(agents)} 个角色失败："
+              + "、".join(f"{a}({c if c >= 0 else '超时'})" for a, c in failed))
+        return 1
     return 0
 
 
@@ -401,6 +417,21 @@ def _farm_cmd(dungeon: str, times: int, mission: str = "") -> list[str]:
 
 
 def main() -> int:
+    # **找不到 OneDragon 的 python 就别往下跑**（BUG-141，2026-11-29）。
+    #
+    # `PY` 是模块级常量 `PY = one_dragon_python()`，找不到时是**空串** ——
+    # 而后面 `subprocess.run([PY, "-u", ...])` 会抛
+    # `PermissionError: [WinError 5]` 或 `FileNotFoundError`，
+    # **看不出是「没装 OneDragon」**。
+    #
+    # 这里提前拦：2 = 配置缺失，**配好环境重试有用**。
+    if not PY:
+        print("✘ 找不到 OneDragon 的 python.exe —— 这个工具跑不了")
+        print("  修法（二选一）：")
+        print("    ① 设环境变量 ZZZ_PYTHON 指向它的 python.exe")
+        print('    ② 在 config.json 里写 "zzz_python": ".../.venv/Scripts/python.exe"')
+        print("  查现状：python tools/check_config.py")
+        return 2
     ap = _Parser(destructive=True)
     ap.add_argument("--from-targets", action="store_true",
                     help="按 targets.json 里的角色列表逐个跑（不用指定角色名）")
