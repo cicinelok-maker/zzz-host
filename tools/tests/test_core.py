@@ -3152,7 +3152,9 @@ class TestDiscDedupFingerprint(unittest.TestCase):
                / "zzz_disc_v2.py").read_text(encoding="utf-8")
         tree = _ast.parse(src)
         for node in _ast.walk(tree):
-            if isinstance(node, _ast.FunctionDef) and node.name == "fingerprint":
+            # **名字跟着改**（BUG-103）：ingerprint 原来是 scan_discs 里的
+            # 嵌套函数，现在提到模块级叫 disc_fingerprint —— 好让测试能 import 真的。
+            if isinstance(node, _ast.FunctionDef) and node.name == "disc_fingerprint":
                 return node
         return None
 
@@ -3178,11 +3180,30 @@ class TestDiscDedupFingerprint(unittest.TestCase):
         self.assertIn("main", src, "指纹里没有主属性 main")
 
     def test_dedup_semantics(self):
-        """语义验证：主属性/位号不同 -> 不去重；完全一样 -> 去重。"""
-        def new_fp(dd):
-            return (dd.get("slot"), dd["set"], dd.get("main"), dd["level"],
-                    tuple(sorted((s["name"], s["rolls"])
-                                 for s in dd.get("subs") or [])))
+        """语义验证：主属性/位号不同 -> 不去重；完全一样 -> 去重。
+
+        ## 原来这条**在测试体内自己重写了一遍实现**（BUG-103）
+
+        `python
+        def new_fp(dd):                      # <- 测试自己定义
+            return (dd.get("slot"), dd["set"], ...)
+        ...
+        self.assertNotEqual(new_fp(a), new_fp(b))    # <- 验证自己
+        `
+
+        而**真的 ingerprint 是 scan_discs 里的嵌套函数，没法 import** ——
+        所以只能重写。审计实测：把真实现里的 dd.get("main") 改成 ""，
+        **全量测试仍然绿**，而真实去重已经坏了（discs_v2.json 会少一块）。
+
+        ## 现在
+
+        ingerprint 提到了模块级（zzz_disc_v2.disc_fingerprint），
+        这条**调真的那份**。
+        """
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from zzz_disc_v2 import disc_fingerprint as new_fp
         base = {"set": "啄木鸟电音", "level": 15,
                 "subs": [{"name": "攻击力百分比", "rolls": 2}]}
         a = {**base, "slot": 4, "main": "攻击力"}

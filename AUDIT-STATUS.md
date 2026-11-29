@@ -2412,3 +2412,68 @@ if args.name not in names:      # <- 参数校验在这一百行之后
 
 **P2 进度：11 / 63。**
 
+## P2 第三批：修了一条**测试测自己**的（BUG-103）
+
+### 病
+
+```python
+def test_dedup_semantics(self):
+    def new_fp(dd):                       # <- 测试自己定义
+        return (dd.get("slot"), dd["set"], dd.get("main"), ...)
+    ...
+    self.assertNotEqual(new_fp(a), new_fp(b))     # <- 验证自己
+```
+
+**真的 `fingerprint` 是 `scan_discs` 里的嵌套函数 —— 没法 import**，
+所以测试只能**重写一遍**再验证自己。
+
+审计给了一个**决定性的复现**：
+
+> 把 `dd.get("main")` 改成 `""` -> **全量仍绿**，
+> 而真实去重已经坏了（注释记的病是「主属性不同被当重复，`discs_v2.json` 少一块」）。
+
+### 修法：**把纯函数提到模块级**
+
+`zzz_disc_v2.disc_fingerprint(dd)` —— 模块级、可 import。
+`scan_discs` 里改成 `fingerprint = disc_fingerprint`（行为不变）。
+
+测试改成 `from zzz_disc_v2 import disc_fingerprint as new_fp` —— **调真的那份**。
+
+### **变异验证**（这是这条修好了的唯一证据）
+
+```
+把真实现里的 dd.get("main") 改成 ""
+  -> run_tests exit=1  ✔ 红了
+已还原
+```
+
+**审计说的「改成 '' 全量仍绿」，现在红了。**
+
+### 顺带：两条 AST 测试跟着改了名字
+
+`_fingerprint_node()` 原来是 `node.name == "fingerprint"`（找嵌套的那个）。
+函数改名后它 `return None` -> 两条测试红。
+
+改成 `"disc_fingerprint"`，并在注释里说明「名字跟着改，因为提到了模块级」。
+
+### 本批小结
+
+| 项 | 结论 |
+|---|---|
+| **BUG-103** | **修了**（提到模块级 + 测试调真的 + 变异验证） |
+
+测试 610（同样数量，但**有两条的含金量变了**：从「验证自己」变成「验证别人」）。
+
+---
+
+## 剩下的 test_core 簇（4 条）：记下判断，下轮做
+
+| 项 | 现状 / 判断 |
+|---|---|
+| **BUG-102** 151 条 `assertIn(<代码片段>, src)` | **我已经实测过**（A2 那轮）：154 处里 **153 处的字符串在目标文件的代码里真的有**、1 处是 `assertNotIn`（不在才对）。**报告说的「151 条」是「写法数量」，不是「假测试数量」** —— 这条要按**逐个是否只在注释里**去判，不能一刀切 |
+| **BUG-104** 断言「文档数字 == 实现数字」 | **确认可疑**（`assertEqual(cum[1], 125)` 这种两边互抄）。修法是把数字来源钉到**一处**，但那要动 `zzz_cost` 的常量表 —— 下一轮专门做 |
+| **BUG-105** 单元测试真去调 `live.find_window()` | **确认**：`test_window_rect_matches_find_window`（L5916-5933）。游戏开着读真窗口、干净机器上 `skipTest` —— **两种都进 ✔ 全部通过**。<br>修法：**挪到 `tools/tests/test_live.py`**（不进 `run_tests`），或改成用**打桩的 hwnd**。下一轮做 |
+| **BUG-038** 词条白名单 6 处 2 种口径 | **确认**（`stat_name_of('以太属性伤害加成')` in `STATS` 是 False、in `EXTRA` 是 True）。修法：只留一个 `is_valid_stat()` —— 要动 6 个调用点，下一轮做 |
+
+**P2 进度：12 / 63。**
+

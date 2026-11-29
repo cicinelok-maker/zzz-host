@@ -39,6 +39,32 @@ R_DET = (1400, 180, 1910, 960)
 R_SUBS = (1420, 510, 1900, 810)
 
 
+def disc_fingerprint(dd: dict) -> tuple:
+    """去重指纹。**纯函数，模块级**（BUG-103，2026-11-29）。
+
+    ## **必须带 `slot` 和 `main`**（BUG-080）
+
+    原来只有 `set + level + subs` —— 于是下面这两种盘会被当成同一块：
+
+    · 同套装、同等级、副词条一样，但**主属性不同**（「攻击力」vs「暴击率」）
+    · 同套装、同等级，但**位号不同**（1号位 vs 2号位）
+
+    第二块盘会被 `if fp in seen_fp: continue` **直接跳过**，
+    于是 `discs_v2.json` 里少一块 —— 而这是判盘和换装的输入。
+
+    ## 为什么提到模块级
+
+    原来这是 `scan_discs` 里的**嵌套函数** —— 测试**没法 import**，
+    只好在测试体内**重写一遍**再验证自己。审计实测：把 `dd.get("main")`
+    改成 `""`，**全量仍绿**，而真实去重已经坏了。
+
+    **纯函数放模块级，测试才调得到真的那份。**
+    """
+    return (dd.get("slot"), dd["set"], dd.get("main"), dd["level"],
+            tuple(sorted((sub["name"], sub["rolls"])
+                         for sub in dd.get("subs") or [])))
+
+
 def main() -> int:
     ap = _Parser()
     # **默认角色只有一个真相**：`core.game_cfg.DEFAULT_AGENT`（E16）。
@@ -86,25 +112,14 @@ def main() -> int:
         inp.wheel(-1, wait=0.3)
         vs.frame(force=True)
 
-        def fingerprint(dd):
-            """去重指纹。
-
-            ## **必须带 `slot` 和 `main`**（BUG-080）
-
-            原来只有 `set + level + subs` —— 于是下面这两种盘会被当成同一块：
-
-            · 同套装、同等级、副词条一样，但**主属性不同**
-              （「攻击力」vs「暴击率」）
-            · 同套装、同等级，但**位号不同**（1号位 vs 2号位）
-
-            第二块盘会被 `if fp in seen_fp: continue` **直接跳过**，
-            于是 `discs_v2.json` 里少一块 —— 而这是判盘和换装的输入。
-
-            实测这类「看起来一样」的盘在扫仓库时很常见（同一套刷出来一堆）。
-            """
-            return (dd.get("slot"), dd["set"], dd.get("main"), dd["level"],
-                    tuple(sorted((sub["name"], sub["rolls"])
-                                 for sub in dd.get("subs") or [])))
+        # **`fingerprint` 提到模块级了**（BUG-103，2026-11-29）。
+        #
+        # 它原来是这里的嵌套函数 —— **没法 import**，所以测试
+        # `test_dedup_semantics` 只能**自己在测试体内重写一遍**再验证，
+        # 于是「改了真实现，测试还是绿的」。
+        #
+        # 纯函数就该放模块级，让测试调真的那份。
+        fingerprint = disc_fingerprint
 
         seen_fp = set()
         got = 0
