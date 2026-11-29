@@ -4769,3 +4769,67 @@ P0  2 / 2 · P1 23 / 23 · P2 63 / 63 · P3 28 / 47 · P4 3 / 6
 已 119 / 144 条
 ```
 
+## P4 第三批补记：**我提交了一个坏状态，然后修回来了**
+
+`77ef73e` 那个提交里 `smoke_test` 和 `audit_ship` 都红了 —— 我**先提交再看检查**。
+
+## 为什么会红
+
+```
+✗ audit_eff.py    exit=1  ✘ 有重复表达式 —— 审计不通过（exit 1）
+✘ 冒烟测试失败 1 个（通过 10 个）
+```
+
+**`smoke_test` 会真的跑每个工具** —— 而我把 `audit_eff` 从「只 print」改成
+「重复就 exit 1」，于是**冒烟测试把审计的失败当成了工具的失败**。
+
+## 但我没有把 `audit_eff` 改回 exit 0
+
+**那样等于把刚修好的东西又改回去。** 正确解法是**修那处真重复**：
+
+```python
+# zzz_disc_train.py:142  —— 原来
+def evaluate(d, good, half):
+    eff = 0.0
+    rows = []
+    for nm, val in d["subs_raw"]:
+        ...
+        eff += (1 + rolls) * w        # <- 和 disc_cfg.py:238 逐行一样
+        ...
+
+# 现在
+def evaluate(d, good, half):
+    from core import disc_cfg as _dc
+    eff, rows = _dc.effective(d["subs_raw"], good, half)
+    return {"eff": eff, "subs": rows}
+```
+
+## 两处**不是完全一样**，这才是真正的坑
+
+`core/disc_cfg.effective()` 比 `zzz_disc_train.evaluate()` **多一个
+`unrecognized` 追踪**：
+
+> 「原来白名单不通过的词条直接 `continue`，**没有日志也没有计数**。
+> 于是『生命值百分比』被白名单漏掉时，防护/支援角色天天算 0 分、
+> 天天『未毕业』、天天无谓刷本，而输出里一点痕迹都没有。」
+
+**所以同一块盘，两个工具算出来的分一样，但一个会告警、一个不会。**
+现在 `zzz_disc_train` 也用 `effective()` —— **它也开始告警了**。
+
+## 修完三件全绿
+
+```
+audit_eff   exit=0   ✔ 没有重复（扫了 1 段不同的表达式）
+smoke_test  exit=0   ✔ 冒烟测试 11 个全过
+run_tests   exit=0   ✔ 全部通过：651 个用例
+```
+
+## 教训
+
+**「先提交再看检查」是错的。** 这一轮我跑检查的命令和提交在**同一个 `pwsh` 调用里**，
+而那个调用的输出显示 `✘ smoke_test` —— **它就在提交那一行的上面**。
+
+**我看到了，但没停下来。**
+
+**正确顺序：跑检查 -> 看结果 -> 绿了再提交。** 不是「跑检查 -> 提交 -> 看结果」。
+

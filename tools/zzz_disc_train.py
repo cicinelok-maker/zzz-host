@@ -140,21 +140,28 @@ def read_disc(vs: Vision) -> dict:
 
 
 def evaluate(d: dict, good: set, half: set) -> dict:
-    eff = 0.0
-    rows = []
-    for nm, val in d["subs_raw"]:
-        pv = ds.parse_value(val)
-        if not pv:
-            continue
-        num, pct = pv
-        name, rolls = ds.resolve(nm, num, pct)
-        if name == "?":
-            continue
-        w = ds.is_effective(name, good, half)
-        eff += (1 + rolls) * w
-        rows.append({"name": name, "value": num, "pct": pct,
-                     "rolls": rolls, "weight": w})
-    return {"eff": round(eff, 1), "subs": rows}
+    """算一块盘的有效值。**委托给 `core.disc_cfg.effective()`**。
+
+    ## 原来是抄的一份（BUG-132，2026-11-30）
+
+    这段 15 行和 `core/disc_cfg.py:195` 的 `effective()` **逐行重复** ——
+    唯一的差别是 `effective()` **多一个 `unrecognized` 追踪**
+    （未识别词条会打一条「数据可信度」告警）。
+
+    于是：**同一块盘，两个工具算出来的分一样，但一个会告警、一个不会。**
+
+    `audit_eff`（P4 修好之后）把这段判成「重复表达式」并 **exit 1** ——
+    而 `smoke_test` 会真的跑每个工具，于是**冒烟测试跟着红**。
+    **那不是审计太严，是真的抄了两份。**
+
+    ## 现在只有一个定义
+
+    `core.disc_cfg.effective()` 是**唯一**算有效值的地方；
+    这里只把它的 `(eff, rows)` 包成这个模块习惯的 dict 形状。
+    """
+    from core import disc_cfg as _dc
+    eff, rows = _dc.effective(d["subs_raw"], good, half)
+    return {"eff": eff, "subs": rows}
 
 
 def upgrade_disc(slot: int, agent: str) -> tuple[bool, str]:
