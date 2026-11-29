@@ -118,6 +118,61 @@ def check_status_schema(agent: str, d: dict, path=None) -> list[str]:
     return miss
 
 
+class StateError(Exception):
+    """`core.state` 的**数据问题**。
+
+    ## 为什么不再用 `SystemExit`（B7）
+
+    `load_status()` / `load_meta()` 原来直接 `raise StateError("角色元数据 disc_meta.json 不存在", 2)` / `(8)`。
+    它们是**库函数** —— 而 `SystemExit` **不是 `Exception` 的子类**，
+    调用方 `except Exception` **接不住**，整个进程当场死。
+
+    实测的后果（这一整轮我自己撞过好几次）：
+
+    · 写测试时想验「状态文件不存在会怎样」，`assertRaises(Exception)` **抓不到**
+    · 上层想在失败时**降级继续**（比如批量养成里某个角色没盘点过，
+      应该跳过它、继续下一个），**做不到** —— 一个角色就把整批带走
+
+    `SystemExit` 是**进程**该干的事，不是**库**该干的事。
+
+    ## 现在
+
+    抛 `StateError`，带上 `.code`（沿用项目的退出码约定）。
+    CLI 那边靠本模块底部装的 `excepthook` 原样转成退出码 ——
+    **命令行看到的行为一点没变**，但库的调用方终于能接了。
+    """
+
+    def __init__(self, msg: str, code: int = 8):
+        super().__init__(msg)
+        self.code = code
+
+
+def _install_excepthook() -> None:
+    """把**没被接住的** `StateError` 转成退出码（保持 CLI 行为不变）。
+
+    装在**本模块**而不是 `core/__init__`，是因为 `core/__init__` 现在是
+    懒加载的 —— 在那儿 eager import `state` 会把懒加载破坏掉。
+    而**任何**会触发 `StateError` 的路径都必然先 import 了这个模块。
+    """
+    import sys as _sys
+
+    if getattr(_sys, "_zzz_state_hook", False):
+        return
+    _prev = _sys.excepthook
+
+    def _hook(tp, val, tb):
+        if isinstance(val, StateError):
+            print(f"✘ {val}", file=_sys.stderr)
+            _sys.exit(getattr(val, "code", 8))
+        _prev(tp, val, tb)
+
+    _sys.excepthook = _hook
+    _sys._zzz_state_hook = True
+
+
+_install_excepthook()
+
+
 def load_status(agent: str = "", strict: bool = False) -> dict:
     """读 state/status_{agent}.json。
 
@@ -142,13 +197,13 @@ def load_status(agent: str = "", strict: bool = False) -> dict:
     p = STATE / f"status_{agent}.json"
     if not p.exists():
         _hint(agent, "状态数据")
-        raise SystemExit(2)
+        raise StateError(f"「{agent}」还没有状态数据（先跑 zzz_status）", 2)
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
     except Exception as e:
         print(f"「{agent}」的状态文件读不了：{e}")
         print(f"  文件：{p}")
-        raise SystemExit(2)
+        raise StateError(f"「{agent}」的状态文件读不了：{e}", 2)
     _why = check_status_schema(agent, d, p)
 
     # **写路径要 `strict=True`，读到废数据直接拒**（D5）。
@@ -165,7 +220,7 @@ def load_status(agent: str = "", strict: bool = False) -> dict:
         print()
         print(f"  ✘ 状态快照不可信，拒绝用它做决策（{_why}）")
         print(f"     先重跑：python tools/zzz_status.py {agent} --json")
-        raise SystemExit(8)          # 8 = 读不到数据
+        raise StateError(f"「{agent}」的状态快照不可信：{_why}", 8)
     return d
 
 
@@ -179,7 +234,7 @@ def load_meta(agent: str = "") -> dict:
         have = list((meta.get("角色") or {}).keys())
         print(f"disc_meta.json 里没有「{agent}」的配置。")
         print(f"  已配置的角色：{have}")
-        raise SystemExit(2)
+        raise StateError(f"disc_meta.json 里没有「{agent}」的配置", 2)
     return cfg
 
 

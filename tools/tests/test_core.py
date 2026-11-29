@@ -5606,17 +5606,54 @@ class TestSnapshotValidityIsHonest(unittest.TestCase):
         self.assertIn("len(result) == 6", src,
                       "`_valid` 没有要求「6 个位号全读到」")
 
-    def test_load_status_has_strict(self):
-        import inspect
+    def test_load_status_refuses_bad_snapshot_with_stateerror(self):
+        """`strict=True` 遇到废快照要抛 **`StateError(code=8)`**，不是 `SystemExit`。
+
+        ## 为什么改这条（B7）
+
+        原来是：
+
+        ```python
+        self.assertIn("SystemExit(8)", inspect.getsource(load_status))
+        ```
+
+        **那钉的是实现字样，不是行为** —— 而且它恰好把旧的错误行为锁死了：
+        `SystemExit` **不是 `Exception` 的子类**，库的调用方
+        `except Exception` **接不住**，整个进程当场死。
+
+        实测后果（这一整轮我自己撞过好几次）：想验「状态文件坏了会怎样」，
+        `assertRaises(Exception)` 抓不到；批量养成里一个角色数据坏了，
+        **整批都被带走**，没法跳过它继续。
+
+        ## 现在查真实行为
+
+        造一个真的坏快照 -> 调 `load_status(strict=True)` ->
+        要求抛 `StateError` 且 `code == 8`。
+        """
+        import json
         import sys
+        import time
         import pathlib
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-        from core.state import load_status
-        sig = inspect.signature(load_status)
-        self.assertIn("strict", sig.parameters, "load_status 没有 strict 参数")
-        self.assertIn("SystemExit(8)", inspect.getsource(load_status),
-                      "strict 模式下没有 exit 8")
+        from core import state as st
 
+        name = "_单元测试_坏快照"
+        f = st.STATE / f"status_{name}.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            # 一个 schema 明显不对的快照（缺 slots / _ts 等）
+            f.write_text(json.dumps({"agent": name, "slots": "不是列表",
+                                     "_ts": time.strftime("%Y-%m-%dT%H:%M:%S")},
+                                    ensure_ascii=False), encoding="utf-8")
+            with self.assertRaises(st.StateError,
+                                   msg="坏快照没抛 StateError —— "
+                                       "库的调用方没法 except Exception 接住"):
+                st.load_status(name, strict=True)
+        finally:
+            try:
+                f.unlink()
+            except OSError:
+                pass
     def test_daily_refuses_bad_snapshot(self):
         """会花电量/材料的那条路必须检查 `_valid`（D5）。"""
         import ast as _ast

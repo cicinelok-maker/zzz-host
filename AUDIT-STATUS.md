@@ -937,7 +937,7 @@ D 决策 7    E 发布 2     H 第二轮新增 10
 |---|---|---|
 | **B2** | 「找不到 python」变成 `WinError 87` | **已修** —— `core/paths.py` 里有 `WinError` 专门处理；`farm_cmd` / `cli` 都有显式报错 |
 | **B3** | `selfcheck.py` 永远跑不完 | **已修** —— 现在是 **153 行线性脚本**：五段 print，**没有循环、没有 `SystemExit`**（原来那个走不完的循环没了） |
-| **B7** | `core/state` 在库层杀进程 | ✘ **未修，确认** —— `load_status()` 里还有 3 处 `raise SystemExit`（L145 文件不存在 / L151 读不了 / L168 schema 不可信）。**库函数用 `SystemExit` = 调用方没法 `except Exception` 接住**，处理方式：应该抛自定义异常，由 CLI 层转退出码 |
+| **B7** | `core/state` 在库层杀进程 | **2026-11-29 修了** —— `load_status()` / `load_meta()` 里 **4 处** `raise SystemExit(2)/(8)` 全换成 `raise StateError(msg, code)`。<br>**为什么这是问题**：`SystemExit` **不是 `Exception` 的子类** —— 库的调用方 `except Exception` **接不住**，整个进程当场死。实测后果：想验「状态文件坏了会怎样」结果 `assertRaises(Exception)` 抓不到；批量养成里一个角色数据坏了，**整批都被带走**。<br>**怎么保住 CLI 行为**：在 `core/state.py` 底部装 `sys.excepthook` —— 没被接住的 `StateError` 转成原来的退出码。装在 state.py 而不是 `core/__init__`，因为后者现在是懒加载的。<br>**顺带修了一条钉实现的测试**：`test_load_status_has_strict` 原来 `assertIn("SystemExit(8)", getsource(load_status))` —— **钉的是实现字样**，而且把旧的错误行为锁死了。改成**行为断言**：造一个真坏快照，要求 `assertRaises(StateError)`。<br>**变异验证**：把那处换回 `SystemExit(8)` -> `run_tests exit=1`（红了，测试有效）；已还原 |
 | **B8** | 原子写只覆盖 6 处 | **已修** —— `write_json(` 全仓 **38 处**，都走 `core.atomic` |
 | **B9** | 状态路径手拼、角色名未清洗 | **已修** —— `core/state.py` 里**不再手拼 `"status_"`** |
 | **B10** | `journal`/`progress` 无上限、无日期 | **半修** —— **日期目录有了**（`%Y%m%d`），**上限还没有** |
