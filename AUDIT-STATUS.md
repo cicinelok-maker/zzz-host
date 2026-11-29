@@ -899,3 +899,38 @@ python tools/zzz_gap.py 凯撒 --run --then-build
 
 **9 倍。** 那 443 秒的浪费就是这么来的。
 
+---
+
+# 新审计（`zzz-host-redteam-report.md` + `zzz-host-fix-agent.md`）
+
+**2026-11-29 17:5x 才第一次读到** —— 用户在 **11-27 10:32 / 11:03** 就发到飞书了，
+而监听器当时**只记元数据、从不下载文件内容**，所以两份 .md 躺了两天。
+
+已修监听器（`feishu.py` 收到 `msg_type=="file"` 会下载到 `state/feishu_inbox/`），
+并用 API 把历史那两份补拉下来。
+
+**这份清单是 41 项**（文档写「共 31 项」，但后面还有一段 H「第二轮新增」10 项）：
+
+```
+A 阻断 4    B 地基 10    C 游戏交互 8
+D 决策 7    E 发布 2     H 第二轮新增 10
+```
+
+> 行号在 `adde279f`（11-27）那份快照上，**现在早已漂移** —— 一律按代码内容定位。
+
+## A / B 两段（14 项）核实结果
+
+| 项 | 内容 | 结论 |
+|---|---|---|
+| **A1** | `zzz_plan` 写计划必崩（`json.dumps` 的 kwargs 落到 `stamp()`） | **已修** —— `zzz_plan.py:372-385` 现在是 `_plan_doc = _stamp({...})` 再 `_aw.write_json`，注释里明确写着「RT-01」 |
+| **A2** | 测试大量断言「源码里出现某字符串」，注释即可满足 | **未清** —— 实测仍有 **122 处** `assertIn(字面量, src/getsource)`。`TestSubstringAssertionRatchet` 只锁住了其中**一个窄模式**（`read_text()` 赋值后断言），挡不住全部 |
+| **A3** | `pick_agent` 白名单测试是自证 | **已修** —— `test_list_agents_has_whitelist` 改成 **AST 查 `_known`/`_dropped`/`_fixed` 三个真实名字**，docstring 里写着「RT-02 点名的就是这个测试」 |
+| **A4** | `run_tests` 忽略 `unexpectedSuccesses` | **本轮修了** —— `bad += len(result.unexpectedSuccesses)`。**变异验证**：造一个 `@expectedFailure` 实际通过的用例，旧逻辑 `bad=0`（报绿）、新逻辑 `bad=1`（报红）。仓里现在 `expectedFailure` **0 处**，所以是**补闸门**不是修现状 |
+| **B1** | 分层反了：纯模块脱离游戏栈不可导入 | **已修** —— `core/__init__.py` 改成 PEP 562 `__getattr__` 懒加载（本轮做的，`import core` 359→66 ms） |
+| **B4** | `smoke_test` 失败不进退出码 | **已修** —— `smoke_test.py:200-202` `if fail: ... raise SystemExit(1)` |
+| **B5** | 扫描器自测失败仍 `exit 0` | **已修** —— `selftest_audit.py:156-163` `if fail: ... raise SystemExit(1)` |
+| **B6** | 失败语义被压平 | **已修** —— `core/cli.py` 有 `EXIT_ARGS=9` + `ARGERR:` 前缀，和「配置缺失 2」分开 |
+
+**没核的 A/B 项**：B2（WinError 87）、B3（selfcheck 跑不完）、B7（`core/state` 杀进程）、
+B8（原子写覆盖面）、B9（路径手拼）、B10（journal 无上限）。
+

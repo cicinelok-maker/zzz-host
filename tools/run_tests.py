@@ -62,6 +62,21 @@ def main() -> int:
     bad = len(result.failures) + len(result.errors)
     skipped = len(getattr(result, "skipped", []))
 
+    # **`unexpectedSuccesses` 必须算失败**（RT / A4，2026-11-29）。
+    #
+    # `@unittest.expectedFailure` 标的是「这个用例**应该**失败」。
+    # 如果它**通过了**，说明「那个 bug 已经被修掉了」——
+    # 那是一条**该删掉的标记**，不是好消息：
+    #
+    #   · 标记留着 -> 以后这个 bug **复发也不会红**（预期失败嘛）
+    #   · 于是这一条就成了「静默的失效防护」
+    #
+    # `unittest` 把它单列在 `result.unexpectedSuccesses` 里，
+    # **既不在 failures 也不在 errors** —— 所以原来 `bad` 数不到它，
+    # 测试会一路绿着报「全部通过」。
+    _unexpected = len(getattr(result, "unexpectedSuccesses", []))
+    bad += _unexpected
+
     # **全 skip 不等于通过**（BUG-046）。
     #
     # 原来只看 failures/errors —— 如果每个用例都被 skip（缺依赖、
