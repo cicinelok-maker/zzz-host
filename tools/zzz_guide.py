@@ -1014,7 +1014,15 @@ def main() -> int:
         print("  ✘ 切不过去，可能是别的 tab")
         return 4
 
-    d = read_detail(ui)
+    # **用 `read_detail_all`，不是 `read_detail`**（BUG-002，2026-11-29）。
+    #
+    # `read_detail()` 只读**当前一屏** —— 它自己的 docstring 都写着
+    # 「明细页一屏只放得下 1~2 节」。而 `zzz_gap` 用的是 `read_detail_all()`
+    # （滚动读全）。于是**同一角色、两个工具读到不同的分节** ——
+    # `zzz_guide` 的 CLI 输出会比 `zzz_gap` 少几节，看着像「这个角色没那些材料」。
+    #
+    # 攻略数据是「读缺口」的唯一来源，**完整性优先于速度**。
+    d = read_detail_all(ui)
 
     if args.json or args.out:
         s = json.dumps(d, ensure_ascii=False, indent=2)

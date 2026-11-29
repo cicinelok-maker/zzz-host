@@ -83,7 +83,7 @@ def _names(vs) -> list[str]:
     return out
 
 
-def enumerate_agents(ui, max_scroll: int = 20) -> list[str]:
+def enumerate_agents(ui, max_scroll: int = 40) -> list[str]:
     """打开 ⊞ 网格，滚到底，收集所有角色名（去重保持顺序）。"""
     vs, inp = ui.vs, ui.inp
 
@@ -109,7 +109,24 @@ def enumerate_agents(ui, max_scroll: int = 20) -> list[str]:
     for i in range(max_scroll + 1):
         if i > 0:
             inp.move(P_GRID_CENTER[0], P_GRID_CENTER[1])
-            inp.wheel(-4, wait=1.1)
+            # **`-2` 不是 `-4`，而且必须等画面真的停住**（BUG-004，2026-11-29）。
+            #
+            # 这个坑 `zzz_guide.py:557-567` 已经踩过一次并写下了完整结论：
+            #
+            #   「原来 `inp.wheel(-4, wait=1.0)`：
+            #     · 一次 4 格 —— 网格一行大概 2~3 格，**一次就跳过一整行**，
+            #       那一行里的角色**永远不会被读到**
+            #     · 只等 1.0 秒 —— 列表还在惯性滚动时 `frame()` 截到的是**花屏**，
+            #       OCR 出来是残字或噪音
+            #    用户实测：佩洛伊斯**在面板里**，但工具报「网格里没找到」。」
+            #
+            # **而这里一直没改** —— 同一个坑第二次踩，连注释都没搬过来。
+            # `--diff` 会把漏读的角色当成「养成指南没攻略」，整份名单是错的。
+            inp.wheel(-2, wait=1.0)
+            try:
+                vs.wait_still(quiet=0.25, timeout=4.0)
+            except Exception:
+                pass
             vs.frame(force=True)
 
         sig = vs.text((200, 250, 1700, 1000))

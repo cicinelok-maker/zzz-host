@@ -13816,3 +13816,78 @@ class TestTableDisplayWidth(unittest.TestCase):
         self.assertIn("60", line)
         # 两格加间隔，显示宽度应该 >= 8 + 4
         self.assertGreaterEqual(t.disp_width(line), 12)
+
+
+class TestGuideToolsDoNotSkipRows(unittest.TestCase):
+    """攻略工具不能**漏读角色/材料**（BUG-002 / BUG-004）。
+
+    ## BUG-004：`wheel(-4)` 一次跳过一整行
+
+    `zzz_guide_agents.py` 枚举养成指南覆盖的角色时，原来是：
+
+    ```python
+    inp.wheel(-4, wait=1.1)
+    vs.frame(force=True)          # 没有 wait_still
+    ```
+
+    而 `zzz_guide.py:557-567` **早就写过完整结论**（同一个坑第一次踩）：
+
+    > 「一次 4 格 —— 网格一行大概 2~3 格，**一次就跳过一整行**，
+    > 那一行里的角色**永远不会被读到**」
+    > 「只等 1.0 秒 —— 列表还在惯性滚动时 `frame()` 截到的是**花屏**」
+    > 「用户实测：佩洛伊斯**在面板里**，但工具报「网格里没找到」。」
+
+    **`zzz_guide_agents` 一直没改** —— 同一个坑第二次踩，连注释都没搬过去。
+    而它漏读的角色会被 `--diff` 当成「**养成指南没攻略**」，整份名单是错的。
+
+    ## BUG-002：CLI 只读一屏
+
+    `main` 调的是 `read_detail(ui)`（只读当前一屏），而 `zzz_gap` 调
+    `read_detail_all(ui)`（滚动读全）。**同一角色两个工具读到不同的分节。**
+
+    攻略数据是「读缺口」的**唯一来源** —— **完整性优先于速度**。
+    """
+
+    def _read(self, name):
+        import pathlib
+        return (pathlib.Path(__file__).resolve().parent.parent
+                / name).read_text(encoding="utf-8")
+
+    def test_no_big_wheel_step(self):
+        """枚举时不许 `wheel(-4)` 这种**向上**跨行步长（向下滚回顶部不受限）。"""
+        import re
+        bad = []
+        for name in ("zzz_guide.py", "zzz_guide_agents.py"):
+            src = self._read(name)
+            for n, line in enumerate(src.splitlines(), 1):
+                if line.strip().startswith("#"):
+                    continue
+                if re.search(r"\.wheel\(\s*-(?:[4-9]|\d{2,})", line):
+                    bad.append(f"{name}:{n}  {line.strip()[:60]}")
+        self.assertEqual(bad, [],
+                         "这些地方枚举时向上滚 >= 4 格 —— 网格一行才 2~3 格，"
+                         "一次就跳过一整行：\n  " + "\n  ".join(bad))
+
+    def test_scroll_waits_for_still(self):
+        """滚完必须等画面停住，否则截到花屏。"""
+        src = self._read("zzz_guide_agents.py")
+        self.assertIn("wait_still", src,
+                      "zzz_guide_agents 滚完没等画面停住 —— 会截到惯性滚动的花屏")
+
+    def test_guide_main_reads_all_sections(self):
+        """`zzz_guide` 的 `main` 必须用 `read_detail_all`，不是 `read_detail`。"""
+        import ast
+        src = self._read("zzz_guide.py")
+        tree = ast.parse(src)
+        fn = next((n for n in tree.body
+                   if isinstance(n, ast.FunctionDef) and n.name == "main"), None)
+        self.assertIsNotNone(fn, "找不到 main()")
+        calls = set()
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                calls.add(node.func.id)
+        self.assertIn("read_detail_all", calls,
+                      "main 没调 read_detail_all —— 只读一屏会少几节材料")
+        self.assertNotIn("read_detail", calls,
+                         "main 还在调 read_detail（只读一屏）—— "
+                         "同一角色会比 zzz_gap 少几节")
