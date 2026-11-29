@@ -12747,3 +12747,88 @@ class TestDiscAdviceDoesNotSabotage(unittest.TestCase):
         for k, exp in want.items():
             self.assertEqual(initial_verdict(True, k[0], k[1])["action"], exp,
                              f"{k} 的判定变了（原来是 {exp}）")
+
+class TestGameDayAndKillTree(unittest.TestCase):
+    """额度按**游戏日**算 + 超时**杀进程树**（H1 / H4）。
+
+    ## H1 原来按自然日，00:00~04:00 会多算一天
+
+    ```python
+    def _today():
+        return time.strftime("%Y-%m-%d")     # 00:00 就换天
+    ```
+
+    而游戏 **04:00** 才重置。实测后果：
+
+        23:00 刷满额度（记成 11-29）
+        01:00 再去刷 —— `_today()` 说是 11-30，**额度看着是空的**
+        -> 允许刷 -> **游戏里 11-29 这一天被刷了两遍**
+
+    ## H4 `subprocess.run(timeout=)` 只杀直接子进程
+
+    `od_material_farm.py` **自己还会 spawn** OneDragon 的刷本进程 ——
+    那些孙进程会**继续驱动游戏**：父进程超时被杀、脚本以为结束了，
+    孙进程还在点 —— 下一个工具上去就是「两个东西同时在点」。
+
+    实测亲历：`zzz_daily` 卡住被 kill 之后，它的子进程**还在**。
+    """
+
+    def test_game_day_boundary(self):
+        import sys
+        import time
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import farm_log as fl
+        self.assertEqual(fl.GAME_DAY_START_HOUR, 4,
+                         "游戏日应该从 04:00 算起")
+        base = list(time.localtime(time.time()))
+        cases = [((0, 30), -1), ((3, 59), -1), ((4, 1), 0), ((23, 0), 0)]
+        orig = time.time
+        try:
+            for (h, m), shift in cases:
+                lt = list(base)
+                lt[3], lt[4] = h, m
+                fake = time.mktime(tuple(lt))
+                time.time = lambda: fake
+                got = fl._today()
+                want = time.strftime("%Y-%m-%d",
+                                     time.localtime(fake + shift * 86400))
+                self.assertEqual(got, want,
+                                 f"{h:02d}:{m:02d} 的游戏日应该是 {want}，实际 {got}")
+        finally:
+            time.time = orig
+
+    def test_write_side_uses_same_day(self):
+        """写入端和判定端**必须用同一个口径**，否则额度永远对不上。"""
+        import ast
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "core" / "farm_log.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        fn = next((n for n in tree.body
+                   if isinstance(n, ast.FunctionDef) and n.name == "append"), None)
+        self.assertIsNotNone(fn, "找不到 append()")
+        # append 里对 "date" 的赋值必须是 _today()，不是另算一遍 strftime
+        calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Name) and n.func.id == "_today"]
+        self.assertTrue(calls,
+                        "append() 里没用 `_today()` —— "
+                        "写入端另算一遍日期的话，额度判定会永远对不上")
+
+    def test_kill_tree_exists(self):
+        import ast
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "core" / "farm_cmd.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+        self.assertIn("kill_tree", names, "没有 kill_tree()")
+        self.assertIn("run_with_timeout", names, "没有 run_with_timeout()")
+        # run_with_timeout 里必须真的调 kill_tree
+        fn = next(n for n in tree.body
+                  if isinstance(n, ast.FunctionDef) and n.name == "run_with_timeout")
+        uses = [n for n in ast.walk(fn) if isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Name) and n.func.id == "kill_tree"]
+        self.assertTrue(uses,
+                        "run_with_timeout 超时了但没杀进程树 —— "
+                        "孙进程会继续驱动游戏")

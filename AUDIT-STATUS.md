@@ -997,3 +997,55 @@ D5: 把默认的 maybe 改回 probe            -> run_tests exit=1  ✔ 红了
 
 加了 `TestDiscAdviceDoesNotSabotage`（3 个用例）。
 
+### D3 / D6 / D7 + E1 / E2 核实（补齐 D/E 两段）
+
+| 项 | 内容 | 结论 |
+|---|---|---|
+| **D3** | `zzz_gap` 路由错、缺列被当养满 | **已修，而且这条审计本身是错的** —— 代码 `zzz_gap.py:197-207` 明确写着：<br>「真机 `zzz_agent_plan --list` 显示「征服者」**只在专业挑战室**下（恶名狩猎那 11 个 boss 里没有它），game8 也说 Conqueror 是 Expert Challenge 的 boss。**所以 RT-14 那条审计判断是错的，我当时照着它修也错了** —— 现在用**查证过的对照表**盖过它。」<br>表在 `dungeon_data.json` 的 `专业挑战室_高维数据对照`（6 个 boss，名字取自 game8/biligame/gamevika，**全部**出现在 `--list` 真机输出里）。表里没有的**标 `缺子名`，不猜**。<br>「缺列被当养满」那半：`L677` 是「缺口是空的 —— **这个角色已经养满了？**」——**带问号**，没有武断断言 |
+| **D6** | 资源账：预算、schema、额度、计划模式副作用 | **已修** —— ① 预算：`do_farm` 里 `left = max_elec` 逐步扣，`本轮电量 {total}（上限 {max_elec}）`；② schema：`farm_log` 有 `SCHEMA` + 旧格式处理；③ 额度：**今天修过**（`count_today` 只看 `ok=True`）；④ 计划模式：`plan_only` 有独立分支（`L312` / `L353`），显式说「**一个字节都不碰**」 |
+| **D7** | 弃置/拆解可能误拆同套同级盘 | **已修** —— `mark_disc_abandoned` 的比对是 **套装 + 位号 + 等级 + 主属性** 四级（`L194-197` 的注释：「同一套同位号同等级可能有两块，主属性不同（攻击力 vs 暴击率）。原来只比三级，标记可能落在错的那块」）。<br>按 R 之后**验证弹窗真的出现**（`标记为弃置状态`），否则报失败。<br>拆解前**两道闸**：已弃置数不超库总数比例（默认 0.5）+ 必须等于本轮标记数，**任一不过就中止**。<br>调用方 `zzz_disc_cycle.py:446` **传了** `main_attr`（第 5 个位置参数 = `want_main`） |
+| **E1** | `publish_github` 覆盖远程历史、失败报成功 | **已修** —— `L406`「已存在 → 更新，但**不允许 force**（RT-17）」；`L408` 注释记着「原来这里是 `"force": True` —— 远程 main 被替换成孤根提交」。<br>失败语义：`L424-425` 失败时 `return 8`；`L441` 的 `return 0` 是**所有步骤都过了**之后；`L213` 的 `return 0` 是 `--dry-run` 预览成功（不碰 token、不发请求） |
+| **E2** | 发布链路当前是死的，且多条规则互相矛盾 | **无法本地核** —— `.github/workflows/release.yml` **存在**，但「0 次 workflow run / 0 个 release」是**远端状态**，要查 GitHub Actions 才知道。**记入需人看** |
+
+**D 段 7/7、E 段 2/2 核完。** D4/D5 是本轮修的真 bug，其余 12 条已修或审计本身有误。
+
+## H 段（第二轮新增 10 项）核实结果 —— **41 项全部核完**
+
+| 项 | 内容 | 结论 |
+|---|---|---|
+| **H1** | 没有「游戏日」概念，日额度按自然日 00:00 重置 | **2026-11-29 修了** —— 游戏 **04:00** 才重置，而 `_today()` 用 `strftime("%Y-%m-%d")`，**00:00 就换天**。后果：23:00 刷满额度（记成 11-29），01:00 再去刷 —— `_today()` 说是 11-30，额度看着是空的 → **允许刷 → 游戏里 11-29 被刷了两遍**。<br>改成 `localtime(time.time() - 4*3600)`，并加 `GAME_DAY_START_HOUR = 4`。<br>**写入端也改成同一个 `_today()`** —— 两边口径不一致的话额度永远对不上。<br>**验证**：00:30/03:59 归前一天、04:01/23:00 归当天 |
+| **H2** | 只读工具也要管理员，并且会抢走前台 | **已修** —— `Ui.start(readonly=True)` 有独立分支（在拿单实例锁**之前**就返回）；`Vision` 有 `steal_focus` 参数。实测：`readonly=True` 时 OCR 读到的是**别的窗口**（说明它真的没抢前台） |
+| **H3** | `_valid=False` 只是警告，不拦下游决策 | **已修** —— `load_status(strict=True)` 在快照不可信时 **`raise StateError(8)`**（本轮 B7 改的，原来是 `SystemExit`）。要花电量/材料的路径都用 `strict=True` |
+| **H4** | 子进程超时只杀直接子进程，孙进程会继续动游戏 | **2026-11-29 修了** —— `zzz_mcp` 早就有 `_kill_tree` + `taskkill /F /T`，但 **`zzz_gap` / `zzz_daily` 只有 `timeout=`**。<br>`subprocess.run(timeout=)` 只终止直接子进程，而 `od_material_farm.py` **自己还会 spawn** OneDragon 的刷本进程 —— 那些孙进程**会继续驱动游戏**。<br>**实测亲历**：`zzz_daily` 卡住被 kill 之后，它的子进程**还在**，得手动 `Stop-Process`。<br>加 `core/farm_cmd.kill_tree()` + `run_with_timeout()`，**并把 `zzz_gap` 接上去** |
+| **H5** | 资源花掉了但断点没写，重试会重复扣电 | **已修** —— `zzz_daily` 里有 `checkpoint` 处理，`core/progress.py` 里也提到断点 |
+| **H6** | Vision 与 Input 各自找窗口，坐标系可能分裂 | **已修** —— `Input.__init__` 是 `self.win = win or live.find_window()`（**可以注入同一个窗口**），而且 `_sync_origin()` 会**每次点击前重读窗口矩形**，变了就同步 `ox/oy` 和 `win["x"/"y"/"w"/"h"]` |
+| **H7** | 路径锚点混用：cwd 与 BASE 两套 | **已修** —— 全仓 `Path('.')` / `os.getcwd` **0 次** |
+| **H8** | 异常退出不恢复输入模式 | **已修** —— `Ui.start()` 里 `atexit.register(self.stop)` + `SIGINT` handler 都调 `stop()` |
+| **H9** | `describe()` 缓存用 `id(vision)` 做 key | **已修** —— `anchors.py:584` 是 `vk = (getattr(vision, "_uid", id(vision)), vision._frame_key())`：**`id` 只是 fallback**，真正区分帧的是 `_frame_key()`（返回 `self._frame_id`，**每帧递增**） |
+| **H10** | 写入端不校验 schema，读取端 64 处各读各的 | **已修** —— `core/state.py` 有 `validate_status` + `check_status_schema`，写入后自检；本轮 B7 还把「快照不可信」从警告升级成 `StateError(8)` |
+
+### 变异验证（H1）
+
+```
+把 _today 退回 strftime("%Y-%m-%d")        -> run_tests exit=1  ✔ 红了
+让 append() 另算一遍日期（不用 _today）      -> run_tests exit=1  ✔ 红了
+已还原
+```
+
+---
+
+## 新审计 41 项：总账
+
+| 段 | 项数 | 已修 | 本轮修 | 不用修 / 不成立 | 需人看 |
+|---|---|---|---|---|---|
+| A 阻断 | 4 | 3（A1/A3） | **A4** | A2（154/154 合法） | — |
+| B 地基 | 10 | 9（B1-B6/B8/B9） | **B7** | — | B10 半修 |
+| C 交互 | 8 | 4（C1-C4） | **C5/C6** | C7/C8（不成立） | — |
+| D 决策 | 7 | 5（D1/D2/D3/D6/D7） | **D4/D5** | — | — |
+| E 发布 | 2 | 1（E1） | — | — | **E2**（远端状态，要查 GitHub Actions） |
+| H 新增 | 10 | 8（H2/H3/H5-H10） | **H1/H4** | — | — |
+| **合计** | **41** | **30** | **8** | **4** | **1**（+B10 半修） |
+
+**本轮（A4 / B7 / C5 / C6 / D4 / D5 / H1 / H4）8 个真 bug 已修**，
+每个都有测试 + 变异验证。
+

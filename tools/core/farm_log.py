@@ -47,8 +47,35 @@ LOG = CAT / "state" / "farm_log.json"
 SCHEMA = 2
 
 
+#: **游戏日从几点算起**（小时）。
+#:
+#: ZZZ 的每日重置是 **04:00**（服务器时间），不是 00:00。
+#: 用自然日算额度会在 **00:00~04:00** 之间多算一天。
+GAME_DAY_START_HOUR = 4
+
+
 def _today() -> str:
-    return time.strftime("%Y-%m-%d")
+    """**游戏日**的日期（`YYYY-MM-DD`），不是自然日（H1）。
+
+    ## 原来用自然日会多刷一遍
+
+    ```python
+    return time.strftime("%Y-%m-%d")     # 00:00 就换天了
+    ```
+
+    而游戏 **04:00** 才重置。实测后果：
+
+        23:00 刷满额度（记成 11-29）
+        01:00 再去刷 —— `_today()` 说是 11-30，**额度看着是空的**
+        -> 允许刷 -> **游戏里 11-29 这一天被刷了两遍**，明天的电量被提前烧掉
+
+    ## 现在按游戏日
+
+    把当前时间**往前推 `GAME_DAY_START_HOUR` 小时**再取日期 ——
+    01:00 属于「前一天」，04:00 之后才换天。和游戏一致。
+    """
+    t = time.localtime(time.time() - GAME_DAY_START_HOUR * 3600)
+    return time.strftime("%Y-%m-%d", t)
 
 
 def read() -> list[dict]:
@@ -146,7 +173,7 @@ def append(dungeon: str = "", times: int = 0, ok: bool = True,
     now = time.localtime()
     recs.append({
         "ts": time.strftime("%Y-%m-%dT%H:%M:%S", now),
-        "date": time.strftime("%Y-%m-%d", now),
+        "date": _today(),          # **和额度判定用同一个口径**（H1）
         "dungeon": dungeon,
         "times": times,
         "ok": bool(ok),

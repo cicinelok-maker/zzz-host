@@ -103,3 +103,54 @@ def farm_cmd(dungeon: str, times: int, run: bool = True,
         if again:
             cmd.append("--again")
     return cmd
+
+def kill_tree(pid: int) -> None:
+    """**连孙进程一起杀**（H4）。
+
+    ## 为什么需要
+
+    `subprocess.run(..., timeout=N)` 超时只会终止**直接子进程**。
+    而 `od_material_farm.py` **自己还会 spawn** OneDragon 的刷本进程 ——
+    那些孙进程会**继续驱动游戏**：
+
+        父进程超时被杀 -> 脚本以为结束了
+        孙进程还在点游戏 -> 下一个工具上去就是「两个东西同时在点」
+
+    实测亲历：`zzz_daily` 卡住被 kill 之后，`zzz_daily.py` 的进程**还在**，
+    得手动 `Stop-Process` 才干净。
+
+    Windows 上 `taskkill /F /T` 是可靠的（`/T` = 整棵树）。
+    非 Windows 用 `os.killpg` 也行，这里只处理 Windows。
+    """
+    import os as _os
+    import subprocess as _sp
+    try:
+        if _os.name == "nt":
+            _sp.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+                    capture_output=True, timeout=20)
+        else:
+            _os.kill(pid, 9)
+    except Exception:
+        pass
+
+
+def run_with_timeout(cmd: list[str], *, timeout: int, cwd=None, env=None,
+                     caption: str = "") -> tuple[int, str]:
+    """跑一个子进程，**超时连进程树一起杀**（H4）。
+
+    返回 `(returncode, 输出尾巴)`。超时返回 `(124, "超时，已杀进程树")`。
+    """
+    import subprocess as _sp
+    proc = _sp.Popen(cmd, cwd=cwd, env=env,
+                     stdout=_sp.PIPE, stderr=_sp.STDOUT,
+                     text=True, encoding="utf-8", errors="replace")
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+        return proc.returncode, (out or "")
+    except _sp.TimeoutExpired:
+        kill_tree(proc.pid)
+        try:
+            out, _ = proc.communicate(timeout=15)
+        except Exception:
+            out = ""
+        return 124, (out or "") + f"\n（{caption or cmd[0]} 超过 {timeout}s，已杀进程树）"

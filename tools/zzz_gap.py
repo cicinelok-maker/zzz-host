@@ -610,11 +610,25 @@ def do_farm(rows: list[dict], max_elec: int = 240, run_it: bool = False,
         # 写 stdout 取决于它继承到的环境。中文 Windows 上可能是 GBK，
         # 于是中文全变替换符（数字字段读得到，所以这个 bug 很隐蔽）。
         import os as _os
-        r = subprocess.run(cmd, cwd=str(BASE), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace",
-                           env={**_os.environ, "PYTHONIOENCODING": "utf-8",
-                                "PYTHONUTF8": "1"},
-                           timeout=36000)
+        # **超时要连进程树一起杀**（H4）。
+        #
+        # `subprocess.run(timeout=)` 只终止**直接子进程** —— 而
+        # `od_material_farm.py` 自己还会 spawn OneDragon 的刷本进程。
+        # 那些孙进程**会继续驱动游戏**：父进程超时被杀、脚本以为结束了，
+        # 孙进程还在点 —— 下一个工具上去就是「两个东西同时在点」。
+        #
+        # 实测亲历：`zzz_daily` 卡住被 kill 之后，它的子进程**还在**，
+        # 得手动 `Stop-Process` 才干净。
+        from core.farm_cmd import run_with_timeout as _rwt
+        r_rc, out = _rwt(cmd, cwd=str(BASE),
+                         env={**_os.environ, "PYTHONIOENCODING": "utf-8",
+                              "PYTHONUTF8": "1"},
+                         timeout=36000, caption=d)
+
+        class _R:                     # 让下面的代码不用改
+            returncode = r_rc
+            stdout = out
+        r = _R()
         tail = (r.stdout or "").strip().splitlines()[-4:]
         for line in tail:
             print(f"    {line}")

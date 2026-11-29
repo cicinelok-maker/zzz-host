@@ -28,7 +28,7 @@
 | `zzz_status.py` | 433 | 全状态总览：位号/等级/主属性/有效词条/达标度　`参数 --force-unknown --json` |
 | `zzz_tune.py` | 434 | 定向调律：音轨设定 + 定向分区 + 调律　`参数 --times --slot --dry` |
 | `run_dismantle.py` | 193 | 批量拆解所有已弃置的驱动盘　`参数 --run` |
-| `disc_gaps.py` | 143 | 调律套装自动推导 + 升级中途止损　`参数 --agent` |
+| `disc_gaps.py` | 152 | 调律套装自动推导 + 升级中途止损　`参数 --agent` |
 | `filter_terms.py` | 102 | 角色有效词条 → 筛选面板选项映射 |
 
 ## 三、其他四系统（8 个）
@@ -94,19 +94,19 @@
 | `cost_data.py` | 69 | 养成成本数据的**单一来源**（E2）。 |
 | `disc_cfg.py` | 241 | 驱动盘区域/阈值/坐标（唯一权威） |
 | `disc_color.py` | 145 | 用游戏自己标的颜色判断有效副词条。 |
-| `disc_initial.py` | 210 | 驱动盘的「初始判定」：升不升，在升之前就决定。 |
+| `disc_initial.py` | 224 | 驱动盘的「初始判定」：升不升，在升之前就决定。 |
 | `disc_main.py` | 200 | 主词条校验：这个位号的主词条适不适合这个角色。 |
 | `disc_potential.py` | 136 | 彻底修正 disc_potential：命中率要用「解锁后」的词条构成。 |
 | `disc_stats.py` | 220 | 词条数值表 + roll 反推 + 百分比归名 |
 | `disc_stoploss.py` | 121 | 升级节点止损：每个 Lv3/6/9/12/15 判断该不该继续。 |
-| `farm_cmd.py` | 105 | 副本名 → od_material_farm 参数：**唯一的实现，给多个工具共用**。 |
+| `farm_cmd.py` | 156 | 副本名 → od_material_farm 参数：**唯一的实现，给多个工具共用**。 |
 | `farm_gap.py` | 201 | 刷本按缺口：根据当前状态算「今天该刷哪个本、刷几次」。 |
-| `farm_log.py` | 155 | 刷本日志 `state/farm_log.json` 的**唯一读写入口**（RT-08）。 |
+| `farm_log.py` | 182 | 刷本日志 `state/farm_log.json` 的**唯一读写入口**（RT-08）。 |
 | `fingerprint.py` | 223 | 指纹采集 |
 | `flows.py` | 113 | 通用流程 |
 | `focus.py` | 122 | 窗口焦点保护。 |
 | `game_cfg.py` | 228 | 电量/刷本成本/卡片（唯一权威） |
-| `input.py` | 444 | 键鼠输入（键盘必须 SCANCODE） |
+| `input.py` | 460 | 键鼠输入（键盘必须 SCANCODE） |
 | `inventory.py` | 142 | 材料库存记账。 |
 | `journal.py` | 122 | 任务日志（jsonl） |
 | `jsonout.py` | 90 | 统一的 --json 输出格式。 |
@@ -120,11 +120,11 @@
 | `progress.py` | 86 | 进度记录 |
 | `recovery.py` | 213 | 异常恢复 |
 | `slots.py` | 99 | 驱动盘位几何（环形 6 位 + 空位兜底） |
-| `state.py` | 333 | 读取角色状态的唯一入口（读不到时给清晰提示）。 |
+| `state.py` | 388 | 读取角色状态的唯一入口（读不到时给清晰提示）。 |
 | `table.py` | 84 | 按**显示宽度**对齐的中文表格小工具（BUG-155）。 |
 | `tune_plan.py` | 151 | 修 tune_plan：定向调律的母盘成本是 6，不是 1。 |
 | `ui.py` | 233 | UI 封装（click/key/find/text） |
-| `vision.py` | 415 | 截图 + OCR（PPOCRv6） |
+| `vision.py` | 447 | 截图 + OCR（PPOCRv6） |
 | `vocab.py` | 115 | 属性词表 + stat_name_of |
 | `weekly.py` | 115 | 周本 / 免费次数的电量模型。 |
 | `zh.py` | 170 | 繁简归一：游戏里同一个名字，OCR 有时读简体有时读繁体。 |
