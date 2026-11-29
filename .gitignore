@@ -96,3 +96,7 @@ status.py
 
 # **用户的角色列表**（E26）—— 这是 PII，别提交。模板见 targets.example.json
 targets.json
+
+# 临时输出（读游戏时的中间产物）
+_*.json
+_*.log
