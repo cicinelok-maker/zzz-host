@@ -598,14 +598,52 @@ def main() -> int:
     if not args.run:
         print("\n--- 缺口 + 电量规划（计划模式，用缓存电量）---")
         try:
-            from zzz_disc_daily import read_status as _rs0
             from core.farm_gap import detect_needs as _dneed0
             from core.farm_gap import plan as _fgap0, report as _frep0
             from core.charge_plan import report as _crep0
 
-            _st0 = _rs0(args.agent) or {}
+            # **直接读 JSON，不走 `read_status()`**（2026-12-01 修的第二个回归）。
+            #
+            # `zzz_disc_daily.read_status()` 里有一句：
+            #
+            #     if not OFFLINE:
+            #         ok, out = run("zzz_status.py", [agent, "--json"], 1800)
+            #
+            # 而 `zzz_daily` 的计划模式**不是 OFFLINE** —— 于是它跑了
+            # `zzz_status`，**读游戏 411 秒**。
+            #
+            # 实测：`zzz_daily 凯撒` 计划模式 474 秒，其中 `read_status` 一个人
+            # 就 411.9 秒，其余全部瞬间。
+            #
+            # **计划模式的契约是「1 秒，不碰游戏」** —— 所以这里直接读文件。
+            # 文件不存在 / 读不了，就明说「没盘点过」，不让后面拿空数据算计划。
+            import json as _j0
+            _p0 = BASE / "state" / f"status_{args.agent}.json"
+            if not _p0.exists():
+                print(f"  ⚠ 没有 {_p0.name} —— 还没盘点过这个角色。")
+                print(f"     先跑：python tools/zzz_status.py {args.agent} --json")
+                print("     （我只读缓存，不会自己去读游戏）")
+                _st0 = {}
+            else:
+                try:
+                    _st0 = _j0.loads(_p0.read_text(encoding="utf-8"))
+                except Exception as _e:
+                    print(f"  ⚠ {_p0.name} 读不了：{_e}")
+                    _st0 = {}
+                else:
+                    _ts = _st0.get("_ts") or ""
+                    if _ts:
+                        print(f"  状态快照：{_ts}")
             _sl0 = _st0.get("slots") or []
-            _b0 = charge_now()
+            # **计划模式必须用缓存，不能用 `charge_now()`**（2026-12-01 修的回归）。
+            #
+            # `charge_now()` 会起子进程跑 `zzz_resource.py` —— **那个要读游戏**，
+            # 实测 2~10 分钟。而计划模式的契约是「**1 秒，不碰游戏**」。
+            #
+            # 我把这段加进去时用了 `charge_now()`，于是
+            # `zzz_daily 凯撒`（计划模式）跑了 10 分钟还没出来。
+            # **这是我自己引入的回归** —— 用户会以为整个工具卡死了。
+            _b0 = _cached_battery()
             if _b0 is None or _b0 < 0:
                 print("  ⚠ 电量读不到 —— 下面的计划只按缺口算，不含电量约束")
                 _b0 = 240
