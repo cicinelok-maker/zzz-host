@@ -93,6 +93,21 @@ IGN_FILES = [
     "HANDOFF.md",
 ]
 
+# **归档的历史文档不进发布集**（2026-11-30）。
+#
+# `docs/AUDIT-HISTORY.md` / `docs/MAINTENANCE-HISTORY.md` 是从根目录
+# 那两份 328 KB / 290 KB 的流水账里整份搬出来的 —— **有历史价值，
+# 但里面带着开发者的个人信息**（实测扫出了 GitHub owner 名和一个
+# 像游戏 UID 的 9 位数字）。
+#
+# 归档的目的是「本地能查」，不是「发给别人」。所以排除掉。
+#
+# 这条是 `audit_ship` 的「隐私内容」那一步抓出来的 ——
+# **把文档搬进发布集会连带把里面的隐私一起搬进去**，
+# 这件事不做检查根本想不到。
+IGN_FILES += ["docs/*-HISTORY.md"]
+
+
 
 def api(path: str, token: str, method: str = "GET", data: dict | None = None,
         timeout: int = 60) -> tuple[int, dict | list | None]:
