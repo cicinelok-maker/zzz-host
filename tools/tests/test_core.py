@@ -15484,3 +15484,90 @@ class TestRunTestsDoesNotTouchTheGame(unittest.TestCase):
             "tests.test_live", live_only,
             f"LIVE_ONLY 是 {live_only}，没排除 test_live —— "
             f"它会 `discover` 收进来，`run_tests` 就碰游戏了")
+
+
+class TestFeishuNeverReachesGithub(unittest.TestCase):
+    """**飞书相关的东西一个字节都不许进 git**（用户反复提过这件事）。
+
+    ## 为什么这条要单独钉
+
+    飞书桥（`tools/feishu.py` / `feishu_img.py` / `feishu_conf.json` /
+    `state/feishu*`）是**本机私用**的：里面有 App ID、App Secret、群 chat_id、
+    以及**真实的聊天记录**（`feishu_outbox.jsonl` 773 KB）。
+
+    现在的状态是干净的 —— `.gitignore` 里有 6 条规则、`state/` 整个被忽略。
+    **但「现在干净」和「一直干净」是两件事**：加一个新文件忘了加规则、
+    或者把 log 挪到别的目录，就会漏出去。
+
+    ## 这条查三样
+
+    1. **文件名**：被 git 跟踪的文件里不许有名字含 `feishu` 的
+    2. **App ID**：不许有 `cli_` + 16 位以上十六进制
+    3. **群 chat_id**：不许有 `oc_` + 24 位以上（飞书的 chat open_id 格式）
+
+    ## 为什么跳过 `.github/`
+
+    `release.yml` 里**本身就写着这些正则**（它就是用来扫别人的）。
+    扫自己要跳过自己 —— 那个文件里出现 `cli_[a-f0-9]{16,}` 是**规则**，
+    不是**泄漏**。
+    """
+
+    def _tracked(self):
+        import pathlib
+        import subprocess
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        try:
+            r = subprocess.run(["git", "ls-files"], cwd=str(root),
+                               capture_output=True, timeout=30)
+        except Exception:
+            self.skipTest("git 不可用")
+        if r.returncode != 0:
+            self.skipTest("不是 git 仓库")
+        return root, [x for x in r.stdout.decode("utf-8", "replace").splitlines() if x]
+
+    def test_no_feishu_filename(self):
+        _root, files = self._tracked()
+        bad = [f for f in files if "feishu" in f.lower()]
+        self.assertEqual(
+            bad, [],
+            f"这些飞书相关文件被 git 跟踪了 —— 必须加进 .gitignore：{bad}")
+
+    def test_no_feishu_secrets(self):
+        import re
+        root, files = self._tracked()
+        # 飞书 App ID / Secret / 群 id 的形状
+        pats = (re.compile(r"cli_[a-f0-9]{16,}"),
+                re.compile(r"oc_[a-f0-9]{20,}"))
+        bad = []
+        for f in files:
+            if f.startswith(".github/"):
+                continue          # 工作流里写的是正则，不是泄漏
+            p = root / f
+            if not p.is_file():
+                continue
+            try:
+                txt = p.read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            for pat in pats:
+                if pat.search(txt):
+                    bad.append(f)
+                    break
+        self.assertEqual(
+            bad, [],
+            f"这些被跟踪的文件里有飞书的 app_id / chat_id —— "
+            f"**飞书的东西不许进 GitHub**：{bad}")
+
+    def test_gitignore_covers_the_known_ones(self):
+        """已知那几个必须**明确**在 `.gitignore` 里（不能只靠目录级规则）。"""
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        gi = root / ".gitignore"
+        if not gi.exists():
+            self.skipTest("没有 .gitignore")
+        txt = gi.read_text(encoding="utf-8", errors="replace")
+        need = ("tools/feishu.py", "tools/feishu_img.py", "feishu_conf.json")
+        miss = [n for n in need if n not in txt]
+        self.assertEqual(
+            miss, [],
+            f"`.gitignore` 里少了这几条飞书规则：{miss}")
