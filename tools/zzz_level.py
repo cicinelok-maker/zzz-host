@@ -50,13 +50,55 @@ BTN_UP = (1181, 822)
 
 
 def goto_base(ui: Ui, m: Machine) -> bool:
+    """到「装备页 → 基础」那一栏。
+
+    ## 原来「找不到基础标签」也返回 True（2026-11-30 真机挖出来的）
+
+    ```python
+    h = ui.vs.find("基础", (900, 940, 1500, 1080))
+    if h:
+        ui.inp.click(...)
+    return True          # <- 找不到也 True
+    ```
+
+    于是**停在错页面上仍然算「到了」**。真机那一轮：
+
+    ```
+    [recovery] 「驱动盘定制」是整页界面 —— 走状态机路径，到了
+    第 1 轮：打不开面板，停止
+    ✘ 一次都没升成：**升等面板打不开**（不是材料问题，再刷也没用）
+    ```
+
+    **它根本没离开「驱动盘定制」那一页。** 而这条错误一直被报成
+    「材料不足或面板打不开」，谁也不会去查导航。
+
+    ## 现在
+
+    · 找不到「基础」-> **明确返回 False**，让调用方报 exit 4（到不了界面）
+    · 点了之后**验证**：读到「等级」/「代理人培训」/「职级晋升」任一，
+      才算真的在基础页上
+    """
     if not m.go_to("装备页"):
         return False
     ui.vs.frame(force=True)   # go_to 后必须刷新，否则读到导航前的旧帧
+
     h = ui.vs.find("基础", (900, 940, 1500, 1080))
-    if h:
-        ui.inp.click(h["cx"], h["cy"], wait=2.0)
-    return True
+    if not h:
+        # **不装成功**。停在别的页面上，后面所有判断都是错的。
+        print("  ⚠ 装备页上找不到「基础」标签 —— 没切过去")
+        print(f"     当前画面里有：{ui.vs.text((0, 0, 1920, 1080))[:80]!r}")
+        return False
+
+    ui.inp.click(h["cx"], h["cy"], wait=2.0)
+    ui.vs.frame(force=True)
+
+    # **验证真的在基础页上**：这一页一定有「等级」两个字
+    # （培训面板有「代理人培训」，卡上限时有「职级晋升」）。
+    for probe in ("等级", "代理人培训", "职级晋升"):
+        if probe in ui.vs.text((0, 0, 1920, 1080)):
+            return True
+    print("  ⚠ 点了「基础」但画面上读不到「等级」—— 可能没切过去")
+    return False
 
 
 def read_level(vs: Vision) -> str:
@@ -96,6 +138,33 @@ def open_panel(ui: Ui) -> str:
     vs, inp = ui.vs, ui.inp
     vs.frame(force=True)
     t = vs.text((0, 0, 1920, 1080))
+
+    # **满级要单独认**（2026-11-30，截图定案的）。
+    #
+    # 真机那一轮报「升等面板打不开」，而失败现场的截图上是：
+    #
+    #     等级60 / 60 MAX
+    #
+    # ——**已经满级了，根本没有箭头可点。**
+    #
+    # 这和 `zzz_wengine` 的「等级60/60 报成材料不足」是**同一个形态**：
+    # **「无事可做」被当成「做不成」。**
+    #
+    # 游戏在满级时会在等级旁边显示 `MAX` —— 直接用它当判据。
+    # **判据用 OCR 真的读到的东西**（2026-11-30，第二次修）。
+    #
+    # 第一版写的是 `"MAX" in t.upper()` —— **没用**，因为 OCR 根本没读到 `MAX`。
+    # 失败现场的 ocr.tsv 只有：
+    #
+    #     (1121,469)  等级60
+    #
+    # `/60 MAX` 那一段是**图形化渲染的**，OCR 跳过。
+    #
+    # 所以判据改成「读到 `等级60`」—— 60 就是等级上限，
+    # 读到它必然是满级。另外把 `MAX` 留作备用（万一某个分辨率能读到）。
+    if "等级60" in t.replace(" ", "") or "MAX" in t.upper():
+        return "满级"
+
     if "代理人培训" in t:
         return "培训"
     if "职级晋升" in t:
@@ -112,6 +181,21 @@ def open_panel(ui: Ui) -> str:
             return "培训"
         if "职级晋升" in t:
             return "晋升"
+    # **打不开就存现场**（2026-11-30）。
+    #
+    # 真机那一轮它报「打不开面板」—— 而 `goto_base` 的验证已经通过
+    # （确实在基础页上），所以问题在**那个箭头**：要么位置不对，
+    # 要么页面上压根没有箭头。
+    #
+    # **这两种我都没法凭日志分辨** —— 日志只会说「打不开」。
+    # 有了截图 + OCR 转储，一眼就能看出是哪种。
+    try:
+        from core import fail_capture
+        fail_capture.capture(vs, "升等面板打不开", "",
+                             {"find_arrow": str(find_arrow(vs)),
+                              "试过的候选": str([xy] if xy else [])})
+    except Exception:
+        pass
     return ""
 
 
@@ -347,6 +431,12 @@ def cmd_up(ui: Ui, m: Machine, agent: str, auto: bool, times: int) -> int:
         return 4
 
     done = 0
+    # **记下「为什么退出」**（2026-11-30，和 zzz_wengine 同一类问题）。
+    #
+    # 三个 break 点各自知道原因，但最后只有 `done == 0` 一个判断，
+    # 于是一律报「材料不足或面板打不开」——**两种处理方式相反**：
+    # 材料不足去刷材料有用，面板打不开再刷一万次也没用。
+    reason = ""
     for i in range(times):
         # 每轮都重新读一次当前等级（上一轮升完会变）
         vs.frame(force=True)
@@ -354,8 +444,13 @@ def cmd_up(ui: Ui, m: Machine, agent: str, auto: bool, times: int) -> int:
         m_lv = re.search(r"(\d+)", lv_text)
         cur_level = int(m_lv.group(1)) if m_lv else -1
         kind = open_panel(ui)
+        if kind == "满级":
+            print(f"第 {i + 1} 轮：**已满级（60/60）**，无需升级")
+            reason = "满级"
+            break
         if not kind:
             print(f"第 {i + 1} 轮：打不开面板，停止")
+            reason = "面板打不开"
             break
         if kind == "晋升":
             # 卡等级上限了，先晋升再继续培训
@@ -368,6 +463,8 @@ def cmd_up(ui: Ui, m: Machine, agent: str, auto: bool, times: int) -> int:
                 continue
             print(f"  职级晋升：{why}")
             log.log(f"第{i + 1}轮", "晋升", ok=False, detail=why)
+            # 晋升失败可能是材料不足，也可能是别的（职级已满/前置没开）
+            reason = "晋升失败：" + str(why)[:40]
             inp.key("esc", wait=1.4)
             break
         info = parse_panel(vs, cur_level)
@@ -376,6 +473,7 @@ def cmd_up(ui: Ui, m: Machine, agent: str, auto: bool, times: int) -> int:
         if not info["can"]:
             print("  材料不足，停止")
             log.log(f"第{i + 1}轮", "材料不足", ok=False)
+            reason = "材料不足"
             inp.key("esc", wait=1.4)
             break
         if auto:
@@ -391,8 +489,24 @@ def cmd_up(ui: Ui, m: Machine, agent: str, auto: bool, times: int) -> int:
     print(log.summary())
     # **一次都没升成功就不是成功**（BUG-087）。
     # 原来无条件 `return 0`，上层 `zzz_daily --from-targets` 看不出区别。
+    # **满级 = 成功**（无事可做不是失败，和 zzz_wengine 同一处理）
+    if reason == "满级":
+        print("  ✔ 已满级（60/60），无需升级")
+        return 0
+
     if done == 0:
-        print("  ✘ 一次都没升成（材料不足或面板打不开）")
+        # **几种原因分开报**，别合成一句 —— 处理方式相反。
+        if reason == "材料不足":
+            print("  ✘ 一次都没升成：**材料不足**（去刷材料有用）")
+        elif reason == "面板打不开":
+            print("  ✘ 一次都没升成：**升等面板打不开**"
+                  "（不是材料问题，再刷也没用）")
+        elif reason:
+            print(f"  ✘ 一次都没升成：{reason}")
+        else:
+            # **循环一次都没进**（times=0）或者退出前没记原因
+            print(f"  ✘ 一次都没升成：**循环没执行**（times={times}）"
+                  f" —— 不是材料问题，是参数或前置条件")
         return 1
     return 0
 
