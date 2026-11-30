@@ -356,7 +356,49 @@ def _select_once(ui: Ui, m: Machine, name: str, verbose: bool) -> bool:
 
 
 def select_agent(ui: Ui, m: Machine, name: str, verbose: bool = True) -> bool:
-    """选中指定角色。内部带「退大世界重来」兜底。"""
+    """选中指定角色。**先用快的（养成指南网格），失败才退回老路**。
+
+    ## 为什么改（2026-11-30，朋友实测反馈）
+
+    朋友的原话：
+
+    > 「不会升级技能和天赋和驱动盘，疯狂点esc又关掉，
+    >   每次找佩洛伊斯都要重看一遍全部基础，技能，装备，效率慢的一批」
+
+    量化之后：
+
+    · `zzz_daily` 一轮 = 5 个子工具
+    · **12 个工具用这份 `pick_agent.select_agent`**，它走「逐头像扫描」
+    · **只有 `zzz_guide_disc` 用 `zzz_guide.select_agent`**，那是网格查找
+    · 实测 `zzz_level` 光导航 **288 秒、一轮都没跑**
+
+    ## 和 `reset_to_world` 是同一个病
+
+    `reset_to_world` 也曾经有两份实现，改一份等于没改（见那个函数的 docstring）。
+    `select_agent` 现在是「快的那份只有 1 个工具在用」。
+
+    ## 现在
+
+    ① 先 `open_guide` + `zzz_guide.select_agent`（网格，快）
+    ② 不行才走原来的 `_select_once`（逐头像，慢但覆盖面广）
+    ③ 原来那句「失败就退大世界重来」保留 —— 但**只在两个都快失败之后**
+
+    这样：**能走网格就走网格**，走不通的（还没进过养成指南之类）仍能靠老路。
+    """
+    # ---- ① 快路径：养成指南网格 ----
+    try:
+        from zzz_guide import open_guide as _og, select_agent as _gsa
+        if _og(ui) and _gsa(ui, name):
+            if verbose:
+                print(f"  ✔ 已切到「{name}」（养成指南网格）")
+            return True
+        if verbose:
+            print("  网格法没选中，退回逐头像扫描")
+    except Exception as _e:
+        if verbose:
+            print(f"  网格法不可用（{type(_e).__name__}），退回逐头像扫描")
+
+    # ---- ② 老路 ----
     if _select_once(ui, m, name, verbose):
         return True
     if verbose:
