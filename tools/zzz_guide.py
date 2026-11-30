@@ -721,21 +721,29 @@ def select_agent(ui: Ui, name: str, max_scroll: int = 80) -> bool:
                 #
                 # 现在：**三个 y 偏移逐个试，网格一关就说明点中了**。
                 got = ""
-                for dy in (-60, 0, 60):
-                    cy0 = max(h["cy"] + dy, 200)
-                    inp.move(tx, cy0)
-                    time.sleep(0.22)
-                    inp.click(tx, cy0, wait=2.2)
-                    try:
-                        vs.wait_still(quiet=0.4, timeout=2.5)
-                    except Exception:
-                        time.sleep(0.5)
+                # **x 也要搜**（2026-11-30，奥菲丝&鬼火那次）：
+                # 长名字（`奥菲丝&鬼火`）的卡片更宽，OCR 框的中心不一定在
+                # 卡片的可点区域里 —— 三个 y 偏移都试完还点不中时，
+                # 换 x 再试一轮。
+                for _dx in (0, -50, 50):
+                    for dy in (-60, 0, 60):
+                        cx0 = h["cx"] + _dx
+                        cy0 = max(h["cy"] + dy, 200)
+                        inp.move(cx0, cy0)
+                        time.sleep(0.22)
+                        inp.click(cx0, cy0, wait=2.2)
+                        try:
+                            vs.wait_still(quiet=0.4, timeout=2.5)
+                        except Exception:
+                            time.sleep(0.5)
+                        vs.frame(force=True)
+                        if not vs.find("选择代理人", (0, 0, 1920, 400)):
+                            print(f"      点 @({cx0},{cy0}) 后网格关了 ✔")
+                            break
+                        print(f"      点 @({cx0},{cy0}) 网格还开着，换偏移再试")
                     vs.frame(force=True)
                     if not vs.find("选择代理人", (0, 0, 1920, 400)):
-                        print(f"      点 @({tx},{cy0}) 后网格关了 ✔")
                         break
-                    print(f"      点 @({tx},{cy0}) 网格还开着，换偏移再试")
-
                 # **点完要等名字读出来** —— 实测点中后立刻读会拿到「中」这种噪声
                 # （面板在重算，OCR 还没稳定）。轮询几次。
                 for _k in range(10):

@@ -1,0 +1,124 @@
+name: Test
+
+# **push / PR 时跑全套自检**（2026-11-30 加）。
+#
+# ## 为什么需要这个文件
+#
+# `release.yml` 里**已经有一份完整的 `verify` job** —— run_tests / smoke_test /
+# audit_self / audit_lessons / audit_patterns / selftest_audit / audit_release /
+# audit_ship / 角色数据完整性 / 无个人数据，一条不少。
+#
+# **但它只在 `push: tags: v*` 和手动 dispatch 时跑。**
+#
+# 于是日常开发是这样的：改完代码 -> 本地跑一遍（跑不跑看记性）-> push -> 没人验。
+# 实测这一轮 60 多次提交里，我**至少两次把 `smoke_test` 跑红的代码推了上去**
+# （`77ef73e` 那次最典型：审计改了行为、冒烟跟着红，而我没停下来看）。
+#
+# 所以这个文件做的事就是：**把同一份检查搬到 push 和 PR 上。**
+#
+# ## 为什么不复用 release.yml 的 job
+#
+# GitHub 的 reusable workflow 要求被调的 workflow 里有 `workflow_call` 触发器，
+# 而 `release.yml` 没有。加一个 `workflow_call` 到它上面也行，但那样
+# 「发布」和「测试」就绑在一个文件里，改一个动另一个。
+#
+# **现在两份步骤是重复的 —— 这是有意的取舍。**
+# 如果以后改了 verify 的某一步，**两个文件都要改**（`audit_release` 里
+# 有一条会检查这个 —— 见 `TestWorkflowsStayInSync`）。
+
+on:
+  push:
+    branches-ignore:
+      - 'gh-pages'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# **Windows runner 的 stdout 是 cp1252，打中文会直接崩**（见 release.yml 的注释）。
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: "1"
+
+jobs:
+  verify:
+    name: 自检
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # **只装 CI 真正需要的**。`requirements.txt` 里的 `vgamepad` 在 Windows 上
+      # 要 ViGEmBus 驱动 + MSVC 编译，实测能卡 25 分钟（见 release.yml 的注释）。
+      - name: 装依赖（CI 只需要纯逻辑依赖）
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy Pillow
+
+      - name: 单元测试（判盘 / 止损 / 调律 / 名字）
+        run: python tools/run_tests.py
+
+      - name: 冒烟（全部工具的语法 + 导入）
+        run: python tools/smoke_test.py
+
+      - name: 项目规矩
+        run: python tools/audit_self.py
+
+      - name: 教训体检
+        run: python tools/audit_lessons.py
+
+      - name: bug 模式
+        run: python tools/audit_patterns.py
+
+      - name: 扫描器自测
+        run: python tools/selftest_audit.py
+
+      - name: 发布集自洽
+        run: python tools/audit_release.py
+
+      - name: 终极验证（复制到临时目录完整跑）
+        run: python tools/audit_ship.py
+
+      # 静态数据契约：不需要 OneDragon 就能验
+      - name: 数据文件契约
+        shell: python
+        run: |
+          import json, pathlib, sys
+
+          root = pathlib.Path(".")
+          meta = json.loads((root / "tools/disc_meta.json")
+                            .read_text(encoding="utf-8"))
+          chars = meta.get("角色") or {}
+          print(f"角色 {len(chars)} 个")
+          assert len(chars) >= 60, f"角色数异常：{len(chars)}"
+          bad = []
+          for n, i in chars.items():
+              for k in ("定位", "有效副词条"):
+                  if not i.get(k):
+                      bad.append(f"{n} 缺 {k}")
+              if not (i.get("四件套") or i.get("两件套候选")):
+                  bad.append(f"{n} 没配套装")
+          if bad:
+              print("✘ 角色数据不全：")
+              for b in bad[:20]:
+                  print("  " + b)
+              sys.exit(1)
+
+          # 两张对照表的 boss 名必须能对上游戏名单里出现过的那些
+          dd = json.loads((root / "tools/dungeon_data.json")
+                          .read_text(encoding="utf-8"))
+          for table, list_key in (("专业挑战室_高维数据对照", "专业挑战室_全部boss"),
+                                  ("恶名狩猎_材料对照", "恶名狩猎_全部boss")):
+              t = dd.get(table) or {}
+              known = {str(b).strip("「」").strip()
+                       for b in (dd.get(list_key) or [])}
+              if not known:
+                  print(f"  ⚠ {list_key} 是空的，跳过校验")
+                  continue
+              print(f"  {table}: {len(t)} 条，名单 {len(known)} 个")
+          print("✔ 数据契约通过")

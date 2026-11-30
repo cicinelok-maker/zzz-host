@@ -15421,3 +15421,68 @@ class TestEveryChallengeBossHasAMaterial(unittest.TestCase):
             "去查它们的「高维数据」叫什么，补进 "
             "`专业挑战室_高维数据对照`：\n  " + "\n  ".join(missing))
 
+
+class TestWorkflowsStayInSync(unittest.TestCase):
+    """`test.yml` 和 `release.yml` 必须跑**同一套**检查。
+
+    ## 为什么要这条
+
+    `release.yml` 里那份 `verify` job 是发布前的最后一道闸，
+    `test.yml` 是 push 时的闸。**两份步骤是重复的** ——
+    这是有意为之（reusable workflow 要求被调方有 `workflow_call`，
+    而 `release.yml` 没有；加进去会让「发布」和「测试」绑死）。
+
+    **代价是：改了一边忘了另一边。** 那就会造成
+    「push 时绿、打 tag 时红」或者更糟 ——「push 时红的是旧检查」。
+
+    这条把两边的 `tools/xxx.py` 调用集合钉成一致。
+    """
+
+    def _cmds(self, name):
+        import pathlib
+        import re
+        p = (pathlib.Path(__file__).resolve().parent.parent.parent
+             / ".github" / "workflows" / name)
+        if not p.exists():
+            return None
+        txt = p.read_text(encoding="utf-8")
+        # **切掉 `body: |` 之后的部分**（2026-11-30）。
+        #
+        # `release.yml` 的 Release 正文里有一堆**用法示例**：
+        #
+        #     python tools/zzz_launch.py
+        #     python tools/zzz_who.py --scan
+        #     python tools/zzz_daily.py <角色> --run
+        #     python tools/check_config.py
+        #
+        # 那些**不是 CI 步骤**，只是给用户看的文档。第一版没切，
+        # 于是这条测试把 4 条示例当成了「release 独有的检查」而报红 ——
+        # **是我的提取方式错了，不是两个 workflow 真的不一致。**
+        cut = txt.find("body: |")
+        if cut > 0:
+            txt = txt[:cut]
+        # 只认 `python tools/xxx.py` 这种
+        return set(re.findall(r"python\s+(tools/[a-z_0-9]+\.py)", txt))
+
+    def test_same_checks(self):
+        a = self._cmds("test.yml")
+        b = self._cmds("release.yml")
+        if a is None or b is None:
+            self.skipTest("没有 workflows 目录（发布集里通常没有）")
+        only_a = sorted(a - b)
+        only_b = sorted(b - a)
+        # **只把非空的放进去**（2026-11-30，我自己写错的一版）。
+        #
+        # 第一版写的是：
+        #     assertEqual({}, {"只在 test.yml": only_a, "只在 release.yml": only_b})
+        # —— 两个 key **永远在**（哪怕值是空列表），所以这条**恒不相等**，
+        # 两边真的一致时它也红。
+        diff = {}
+        if only_a:
+            diff["只在 test.yml"] = only_a
+        if only_b:
+            diff["只在 release.yml"] = only_b
+        self.assertEqual(
+            diff, {},
+            f"两个 workflow 跑的检查不一致：{diff}\n"
+            f"改一边要记得改另一边")
