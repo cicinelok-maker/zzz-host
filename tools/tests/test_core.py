@@ -8357,6 +8357,7 @@ class TestHighDimensionalDataToBoss(unittest.TestCase):
     # 现在 `where_to_farm` 会 strip 掉 `「」`，这张表跟着改。
     WANT = {
         "高维数据：拟造核心": "专业挑战室·征服者",
+        "高维数据：凶刑讣告": "专业挑战室·恶名·杜拉罕",
         "高维数据：拳坠如陨": "专业挑战室·蛮横力士",
         "高维数据：深蚀回路": "专业挑战室·空域戒戍者",
         "高维数据：喋血秽羽": "专业挑战室·牲鬼·卫律使者",
@@ -8370,7 +8371,7 @@ class TestHighDimensionalDataToBoss(unittest.TestCase):
         import zzz_gap as G
         return G.where_to_farm(m, role="强攻", attr="以太")
 
-    def test_known_mappings(self):
+    def test_six_known_mappings(self):
         for m, want in self.WANT.items():
             w = self._w(m)
             self.assertIsNotNone(w, f"{m} 应该能路由")
@@ -8378,22 +8379,48 @@ class TestHighDimensionalDataToBoss(unittest.TestCase):
             self.assertFalse(w.get("缺子名"),
                              f"{m} 有对照表了，不该再标缺子名")
 
-    def test_stale_mapping_is_quarantined(self):
-        """指向不存在 boss 的映射**必须**走 `缺子名`，不许硬拼。
+    def test_unlocked_list_is_a_hint_not_a_gate(self):
+        """`_全部boss` **只能提示，不能用来判定映射对不对**。
 
-        `凶刑讣告 -> 恶名·杜拉罕` 就是这样一条 —— 这个 boss 不在
-        `dungeon_data.json` 的 `专业挑战室_全部boss` 里（那份名单是
-        从 `zzz_agent_plan.py --list` 读到的真机输出）。
+        ## 我在这里错过一次（2026-11-30）
 
-        如果它还能返回 `专业挑战室·恶名·杜拉罕`，用户就会去点一个
-        根本不存在的目标，看到「到不了目标界面」而不知道真因。
+        `zzz_agent_plan.py --list` 读到的 12 个专业挑战室 boss，
+        我一度当成「游戏里的全部」，凡不在里面的映射就删掉 ——
+        **删了 4 条正确的**：
+
+            毁荡突进 -> 提丰·重击者型     殷红震慑 -> 祸首·通缉打手
+            凶刑讣告 -> 恶名·杜拉罕       凶名讣告 -> 恶名·杜拉罕
+
+        **但 `--list` 读的是「更换特训目标」面板 —— 那是这个账号已解锁的。**
+        没解锁的 boss 不会出现。「不在名单里」≠「不存在」。
+
+        用户一句「045那个是材料名字到boss名字，是专业挑战室的boss」
+        把我点醒的。
+
+        ## 所以这条守什么
+
+        映射**照常返回副本名**（名字是对的），只在 `_全部boss` 里找不到时
+        额外标 `账号未解锁` —— 那是**可达性**提示，不是**正确性**判定。
         """
-        for m in ("高维数据：凶刑讣告", "高维数据：凶名讣告"):
+        for m in ("高维数据：凶刑讣告", "高维数据：凶名讣告",
+                  "高维数据：毁荡突进", "高维数据：殷红震慑"):
             w = self._w(m)
-            self.assertIsNotNone(w)
-            self.assertTrue(
+            self.assertIsNotNone(w, f"{m} 应该能路由")
+            # **不许标缺子名** —— 映射是对的
+            self.assertFalse(
                 w.get("缺子名"),
-                f"{m} 指向的 boss 不在游戏名单里，应该标缺子名，实际 {w}")
+                f"{m} 的映射是对的，不该标缺子名：{w}")
+            # 副本名必须真的拼出来了（不是空的 `专业挑战室`）
+            self.assertNotEqual(
+                w.get("副本"), "专业挑战室",
+                f"{m} 拼出来的副本名是空的 —— boss 又被当成不存在了")
+
+    def test_current_account_markers_are_optional(self):
+        """有些 boss 不在本账号已解锁名单里 -> 标 `账号未解锁`，**但不丢副本名**。"""
+        w = self._w("高维数据：毁荡突进")
+        self.assertIsNotNone(w)
+        self.assertIn("副本", w)
+        self.assertTrue(w["副本"].startswith("专业挑战室·"))
 
     def test_unknown_still_marks_missing(self):
         """表里没有的**不许猜** —— 标缺子名，让人去查。"""
