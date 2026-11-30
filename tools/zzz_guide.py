@@ -321,8 +321,24 @@ def _match_known_name(text: str) -> str:
     t = (text or "").strip()
     if not t:
         return ""
+    # ① 精确 / 开头 / 结尾 —— 先走一遍，这几种最不可能认错
     for nm in names:
         if t == nm or t.startswith(nm) or t.endswith(nm):
+            return nm
+    # ② **子串**（2026-11-30，`真斗` 那次定案的）
+    #
+    # 角色牌上的 OCR 会把名字**两头都包住**。实测：
+    #
+    # ```
+    # items((640,120,1000,200)) -> {'text': 'A 真斗 ②'}
+    # ```
+    #
+    # 前面是稀有度字母、后面是数字圈号 —— 开头和结尾都不是名字，
+    # 只判前缀/后缀永远匹配不到。`真斗` 就是这么一直「读到的是空」的。
+    #
+    # `names` 已经按长度倒序排过，所以「零号·安比」会先于「安比」命中。
+    for nm in names:
+        if nm in t:
             return nm
     return ""
 
