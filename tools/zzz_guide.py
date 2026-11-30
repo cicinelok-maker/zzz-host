@@ -118,6 +118,21 @@ def open_guide(ui: Ui) -> bool:
 
     这样就不用在这里手写导航 —— 路径由状态机算。
     """
+    # **已经在这页就别再导航一遍**（2026-11-30，实测 77 秒）。
+    #
+    # 计时结果：`select_agent` 花 77 秒，而真正的「选人」是瞬间
+    # （角色已经选好了）。**77 秒全在 open_guide 的
+    # 「世界→主菜单→更多功能→养成指南」那三步上。**
+    #
+    # 而这页有明显特征：「养成材料计算」那个面板标题，
+    # 或者底部那排「基础/技能/装备」。
+    try:
+        _t0 = ui.vs.text((0, 0, 1920, 400))
+        if ("养成材料计算" in _t0 or "代理人攻略" in _t0
+                or "方案概览" in _t0):
+            return True
+    except Exception:
+        pass
     from core.machine import Machine
 
     vs, inp = ui.vs, ui.inp
@@ -143,7 +158,6 @@ def open_guide(ui: Ui) -> bool:
         print(f"  ✘ 到不了养成指南（当前 {anchors.describe(vs)}）")
         return False
     return True
-
 
 def switch_to_detail(ui: Ui) -> bool:
     """切到「养成材料明细」。
