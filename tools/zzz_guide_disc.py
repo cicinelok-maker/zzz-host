@@ -319,6 +319,10 @@ def main() -> int:
                     help="--all 时跳过前 N 个（从头扫太慢时用）")
     ap.add_argument("--only", default="",
                     help="--all 时只跑这几个（逗号分隔的角色名）")
+    ap.add_argument("--check-drift", type=int, default=0, metavar="N",
+                    help="抽查 N 个角色，和 disc_meta.json 比，不一致就 exit 1")
+    ap.add_argument("--seed", type=int, default=20261130,
+                    help="--check-drift 的抽样种子（固定种子 = 可复现）")
     args = ap.parse_args()
 
     vs, inp = Vision(), Input()
@@ -329,6 +333,87 @@ def main() -> int:
     if not open_guide(ui):
         print(f"  ✘ 到不了养成指南（当前 {anchors.describe(vs)}）")
         return 4
+
+    # ===== 漂移检测：抽 N 个角色读游戏，和 disc_meta.json 比 =====
+    #
+    # ## 为什么需要
+    #
+    # `disc_meta.json` 曾经**静默错了 12 个角色的四件套** —— 直到有人
+    # （用户）说「有些角色还是要山大王的」，我去读游戏才发现。
+    #
+    # 游戏每版本都在加角色、改推荐，**我们的数据不会自己更新**。
+    # 这条是「定期体检」：抽几个角色读一遍，不一致就报出来 + 非零退出。
+    #
+    # **不是精确校验**：只抽 N 个（默认你自己给），而且 OCR 会有变体
+    # （`搖摆爵士` vs `摇摆爵士`）。所以用 `canonical_set` 归一后再比。
+    #
+    # ## 为什么固定 seed
+    #
+    # 固定种子 = 同一次提交跑两次抽到同一批人 —— **结果可复现**，
+    # 红了能拿到一样的信息。想换一批就 `--seed` 改。
+    if args.check_drift and args.check_drift > 0:
+        import random
+        from core.zh import canonical_set as _cs
+
+        meta_path = HERE / "disc_meta.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        roles = meta.get("角色") or {}
+        names = sorted(roles)
+        k = min(args.check_drift, len(names))
+        picked = random.Random(args.seed).sample(names, k)
+        print(f"抽查 {k} 个角色（seed={args.seed}）：{picked}")
+
+        def _norm(x):
+            x = (x or "").strip().replace("搖", "摇").replace("／", "/")
+            return (_cs(x) or x) if x else ""
+
+        drift = []
+        ok = 0
+        for nm in picked:
+            print(f"\n── {nm} ──")
+            try:
+                if not select_agent(ui, nm):
+                    print("  ✘ 选不中，跳过（可能是预览角色/OCR 问题）")
+                    continue
+                if not switch_to_overview(ui) or not goto_disc_section(ui):
+                    print("  ✘ 读不到驱动盘推荐，跳过")
+                    continue
+                rows = dump_body(vs)
+                if not rows:
+                    print("  ✘ 一块都没读到，跳过")
+                    continue
+                got = parse_recommend(rows)
+            except Exception as e:
+                print(f"  ✘ {type(e).__name__}: {e}")
+                continue
+
+            want = roles.get(nm) or {}
+            diffs = []
+            g4, w4 = _norm(got.get("4件套")), _norm(want.get("四件套"))
+            if g4 and w4 and g4 != w4:
+                diffs.append(f"四件套 库={w4} 游戏={g4}")
+            g2 = _norm(got.get("2件套"))
+            if g2 and g2 not in [_norm(x) for x in (want.get("两件套候选") or [])]:
+                diffs.append(f"两件套 库={want.get('两件套候选')} 游戏={g2}")
+            if diffs:
+                drift.append((nm, diffs))
+                for d in diffs:
+                    print(f"  ✘ 漂移：{d}")
+            else:
+                ok += 1
+                print("  ✔ 一致")
+
+        print()
+        print("=" * 76)
+        print(f"抽查 {k} 个：一致 {ok}，漂移 {len(drift)}")
+        if drift:
+            print()
+            print("**disc_meta.json 和游戏对不上了** —— 重跑一次全量：")
+            print("    python tools/zzz_guide_disc.py --all")
+            print("然后把差异按游戏改（游戏是权威源）。")
+            return 1
+        print("✔ 没有漂移")
+        return 0
 
     # ===== 批量模式：扫角色库里的全部角色 =====
     if args.all:

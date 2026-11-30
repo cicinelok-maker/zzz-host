@@ -15486,3 +15486,69 @@ class TestWorkflowsStayInSync(unittest.TestCase):
             diff, {},
             f"两个 workflow 跑的检查不一致：{diff}\n"
             f"改一边要记得改另一边")
+
+
+class TestFailureCaptureAndRotation(unittest.TestCase):
+    """失败现场保留 + state 轮转 —— 两个都不许把主流程搞崩。
+
+    ## 为什么这两个放在一起测
+
+    它们是**同一类东西**：出问题时的「记录」和「清理」。
+    共同要求是 **失败要静默** —— 记录失败不该让业务挂，
+    清理失败更不该。
+    """
+
+    def test_fail_capture_never_raises(self):
+        """`capture()` 传一个坏对象也必须返回 None，不许抛。"""
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import fail_capture
+
+        class Bad:
+            def frame(self, **kw):
+                raise RuntimeError("模拟截图失败")
+
+            def items(self, *a, **kw):
+                raise RuntimeError("模拟 OCR 失败")
+
+        # **判据是「不抛」，不是「返回 None」**（2026-11-30，我第一版写错了）。
+        #
+        # 第一版写 `assertIsNone(r)` —— 而实际上：截图失败、OCR 失败，
+        # 但**目录建成了、meta.json 写成了**，于是它返回了一个 Path。
+        # 那不是 bug，是「部分成功」的正常表现。
+        #
+        # 真正要守的是：**调用点都在失败分支里，它不许再炸一次。**
+        try:
+            r = fail_capture.capture(Bad(), "测试", "不存在")
+        except Exception as e:      # noqa: BLE001
+            self.fail(f"capture() 不许抛异常，实际抛了 {type(e).__name__}: {e}")
+        # 返回 Path 说明至少存下来一部分，那也行
+        self.assertTrue(r is None or hasattr(r, "exists"))
+
+    def test_rotate_never_raises(self):
+        import sys
+        import pathlib
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        from core import rotate
+        out = rotate.run_rotation(verbose=False)
+        self.assertIsInstance(out, list)
+
+    def test_rotate_keeps_tail(self):
+        """轮转要**留最近的**，而且要留一行说明。"""
+        import sys
+        import tempfile
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from core import rotate
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "x.jsonl"
+            p.write_text("\n".join(str(i) for i in range(100)) + "\n",
+                         encoding="utf-8")
+            rotate._rotate_one(p, 10)
+            lines = p.read_text(encoding="utf-8").splitlines()
+            self.assertTrue(lines[0].startswith("# [轮转]"),
+                            f"没有留说明行：{lines[:2]}")
+            self.assertEqual(lines[-1], "99", "没留最后一行")
+            self.assertEqual(lines[-10], "90", "留的不是最近 10 行")

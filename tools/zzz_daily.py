@@ -953,6 +953,21 @@ def main() -> int:
     return 0
 
 
+
+
+def _rotate_state() -> None:
+    """跑完顺手把 state/ 里的流水文件轮转一下（2026-11-30）。
+
+    `feishu_outbox.jsonl` 实测能长到 773 KB —— 比所有代码文件都大，
+    而 `audit_ship` 会把 `state/` 复制到临时目录，越拖越慢。
+    **静默失败** —— 清理不该让主流程挂。
+    """
+    try:
+        from core import rotate
+        rotate.run_rotation(verbose=False)
+    except Exception:
+        pass
+
 if __name__ == "__main__":
     # Ctrl+C 不等于丢工作 —— 存个断点，下次 --resume 接着跑。
     # 以前的版本直接死，做到一半的步骤全丢，而且不知道该从哪接。

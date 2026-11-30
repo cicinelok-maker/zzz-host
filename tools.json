@@ -1095,11 +1095,18 @@
     },
     {
      "flag": "--only"
+    },
+    {
+     "flag": "--check-drift"
+    },
+    {
+     "flag": "--seed"
     }
    ],
    "json_output": true,
    "exit_codes": [
     0,
+    1,
     3,
     4,
     8,

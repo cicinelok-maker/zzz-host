@@ -776,9 +776,24 @@ def select_agent(ui: Ui, name: str, max_scroll: int = 80) -> bool:
                     inp.click(P_SEL_GRID[0], P_SEL_GRID[1], wait=2.2)
                     vs.frame(force=True)
             print(f"    ✘ 点了 3 次都没切到「{name}」")
+            # **存失败现场**（2026-11-30）：日志只会说「读到的是空」，
+            # 而「点完之后画面上到底是什么」永远缺 —— 查奥菲丝&鬼火时
+            # 我单独写了两次诊断脚本才看到，那件事不该每次重做。
+            try:
+                from core import fail_capture
+                fail_capture.capture(vs, "选不中", name,
+                                     {"尝试": "3 次 × 9 个偏移"})
+            except Exception:
+                pass
             return False
 
     print(f"    ✘ 滚了 {max_scroll + 1} 屏都没找到「{name}」")
+    try:
+        from core import fail_capture
+        fail_capture.capture(vs, "网格里没找到", name,
+                             {"扫过的屏数": max_scroll + 1})
+    except Exception:
+        pass
     # **报一下网格里到底有几个名字** —— 这能立刻区分
     # 「我们漏读了」和「这版真的没有它的攻略」。探针那次就是靠这个定案的。
     try:
