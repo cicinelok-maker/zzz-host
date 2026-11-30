@@ -340,6 +340,12 @@ def _match_known_name(text: str) -> str:
     for nm in names:
         if nm in t:
             return nm
+    # ③ **前缀**（2026-11-30）：OCR 会把长名字截断 ——
+    # `'奥菲丝&鬼火'` 在网格里被读成 `'奥菲丝&「'`，
+    # 角色牌上也可能同样截断。前 3 个字对得上就算。
+    for nm in names:
+        if len(nm) >= 3 and len(t) >= 3 and nm[:3] == t[:3]:
+            return nm
     return ""
 
 
@@ -515,7 +521,20 @@ def find_in_grid(vs, name: str, region=(250, 150, 1700, 1050)):
             continue
         hit = (t == name
                or (len(name) >= 2 and (t.startswith(name) or t.endswith(name)))
-               or lenient_match(t, name))
+               or lenient_match(t, name)
+               # **OCR 会把长名字截断**（2026-11-30，奥菲丝&鬼火那次）：
+               #
+               # ```
+               # 网格里读到的：'奥菲丝&「'
+               # 库里叫的：    '奥菲丝&鬼火'
+               # ```
+               #
+               # 「鬼火」被读成了一个括号 —— 所以**任何基于整串的比较都失效**。
+               # 用**前 3 个字**当前缀：`'奥菲丝&「'.startswith('奥菲丝')`。
+               #
+               # 3 个字在角色库里已经足够特有（64 个角色，前缀重复的只有
+               # 「比利 / 星徽·比利」这种，而那个由 `lenient_match` 处理）。
+               or (len(t) >= 3 and len(name) >= 3 and t[:3] == name[:3]))
         if not hit:
             continue
         # 多个命中时取**最靠上**的（网格从上往下排，第一个就是它）
