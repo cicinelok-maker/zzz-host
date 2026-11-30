@@ -563,6 +563,62 @@ def main() -> int:
     battery = -1
     gap_plan = None
     slots_now = []
+    # ============================================================
+    # **计划模式也要给缺口 + 电量规划**（2026-11-30，真跑一轮发现的）
+    # ============================================================
+    #
+    # 原来整段缺口分析包在 `if args.run:` 里 —— 于是 `zzz_daily 佩洛伊斯`
+    # （计划模式）只印出一串步骤名：
+    #
+    #     --- 刷本 --- [计划] 缓存电量 83（可能过期，真跑会重读）
+    #     --- 音擎养成 --- [计划] zzz_wengine.py
+    #     --- 驱动盘 --- [计划] zzz_disc_daily 佩洛伊斯 --no-farm
+    #
+    # **「今天该刷哪个本、几次、花多少电、升哪个位号」一个都没有。**
+    #
+    # 而计划模式的全部价值就是「花电量之前让你看一眼」——
+    # 看不到具体计划，它等于不存在。
+    #
+    # 现在：计划模式用**缓存电量**跑同一份缺口分析，并明确标注
+    # 「缓存电量可能过期」。
+    if not args.run:
+        print("\n--- 缺口 + 电量规划（计划模式，用缓存电量）---")
+        try:
+            from zzz_disc_daily import read_status as _rs0
+            from core.farm_gap import detect_needs as _dneed0
+            from core.farm_gap import plan as _fgap0, report as _frep0
+            from core.charge_plan import report as _crep0
+
+            _st0 = _rs0(args.agent) or {}
+            _sl0 = _st0.get("slots") or []
+            _b0 = charge_now()
+            if _b0 is None or _b0 < 0:
+                print("  ⚠ 电量读不到 —— 下面的计划只按缺口算，不含电量约束")
+                _b0 = 240
+            else:
+                print(f"  缓存电量 {_b0}/240（可能过期，真跑会重读）")
+
+            _n0 = _dneed0(args.agent)
+            if _n0["detail"]:
+                print("  **这个角色实际缺什么**（读 state 判断）：")
+                for _d in _n0["detail"][:4]:
+                    print(f"    · {_d}")
+
+            for line in _crep0(max(_b0, 0)).splitlines():
+                print(f"  {line}")
+
+            _g0 = _fgap0(
+                args.agent,
+                [{"slot": x.get("slot"), "set": x.get("set"),
+                  "main": x.get("main"), "eff": x.get("eff")} for x in _sl0],
+                max(_b0, 0),
+                need_skill=args.need_skill or _n0["skill"],
+                need_core=args.need_core or _n0["core"])
+            for line in _frep0(_g0).splitlines():
+                print(f"  {line}")
+        except Exception as _e:
+            print(f"  （计划模式的缺口分析跳过：{_e}）")
+
     if args.run:
         print("\n--- 盘点 ---")
         ok, out = run("状态", [str(HERE / "zzz_status.py"), args.agent,
@@ -629,12 +685,35 @@ def main() -> int:
             for line in _crep(max(battery, 0)).splitlines():
                 print(f"  {line}")
             from core.farm_gap import plan as _fgap, report as _frep
+            from core.farm_gap import detect_needs as _dneed
             _slots = [{"slot": x.get("slot"), "set": x.get("set"),
                        "main": x.get("main"), "eff": x.get("eff")}
                       for x in slots_now]
+
+            # **自动判缺什么，不靠 CLI 开关**（2026-11-30，真跑一轮发现的）。
+            #
+            # 原来只传 `args.need_skill` / `args.need_core`，而那两个是**默认 False
+            # 的开关**。于是默认路径下计划里**一条材料都没有** —— 真跑那轮：
+            #
+            #     缺口 + 电量规划：
+            #       驱动盘：高塔与巨炮 ×1（60 电）  机师与叛甲 ×1（60 电）
+            #     （没有一条材料）
+            #     然后 音擎/等级/技能/核心技 四个全 NG，全是材料不足
+            #
+            # **电量全砸在盘上，另外四个系统没饭吃。**
+            #
+            # 现在：读 `state/` 里的实际数据判断（`detect_needs`），
+            # **CLI 开关只用来「强制认为缺」，不用来「才能认为缺」**。
+            _need = _dneed(args.agent)
+            _ns = args.need_skill or _need["skill"]
+            _nc = args.need_core or _need["core"]
+            if _need["detail"]:
+                print("  **这个角色实际缺什么**（读 state 判断，不用开关）：")
+                for _d in _need["detail"][:4]:
+                    print(f"    · {_d}")
+
             gap_plan = _fgap(args.agent, _slots, max(battery, 0),
-                             need_skill=args.need_skill,
-                             need_core=args.need_core)
+                             need_skill=_ns, need_core=_nc)
             for line in _frep(gap_plan).splitlines():
                 print(f"  {line}")
         except Exception as e:

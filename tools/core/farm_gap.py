@@ -126,6 +126,104 @@ def analyze(agent: str, slots: list[dict]) -> list[dict]:
     return gaps[:4]
 
 
+def detect_needs(agent: str) -> dict:
+    """从 `state/` 里的实际数据判断**这个角色缺什么**。
+
+    ## 为什么需要（2026-11-30，真跑一轮发现的）
+
+    `plan()` 原来只在 `need_skill=True` / `need_core=True` 时才算材料缺口，
+    而 `zzz_daily` 传的是 **CLI 开关，默认 False**。
+
+    结果真跑那一轮：
+
+    ```
+    缺口 + 电量规划：
+      驱动盘：高塔与巨炮 ×1（60 电）  机师与叛甲 ×1（60 电）
+      （没有一条材料）
+    然后：
+      音擎养成 NG / 角色等级 NG / 技能升级 NG / 核心技 NG  —— 全是材料不足
+    ```
+
+    **电量全砸在盘上，另外四个系统没饭吃。**
+
+    ## 判据（都读 state，不碰游戏）
+
+    | 系统 | 从哪看 | 怎么算「缺」 |
+    |---|---|---|
+    | 技能 | `state/skill_status.json` | 有技能没满 |
+    | 核心技 | `state/core_status_<agent>.json` | `costs` 里 `已有 < 所需` |
+    | 角色等级 | `state/status_<agent>.json` | `char_level` 存在且低于满级 |
+
+    读不到就当**不缺**（`False`）—— 不猜。
+    """
+    need = {"skill": False, "core": False, "level": False, "detail": []}
+    S = BASE / "state"
+
+    # ---- 技能 ----
+    try:
+        f = S / "skill_status.json"
+        if f.exists():
+            import json as _j
+            d = _j.loads(f.read_text(encoding="utf-8"))
+            sk = d.get("skills") or d
+            if isinstance(sk, dict):
+                for k, v in sk.items():
+                    if k.startswith("_"):
+                        continue
+                    import re as _re
+                    _n = _re.sub(r"\D", "", str(v))
+                    # 单个技能没到 12 级 -> 缺
+                    if _n and int(_n[:2]) < 12:
+                        need["skill"] = True
+                        need["detail"].append(f"技能 {k}={v}（未满 12）")
+                        break
+    except Exception:
+        pass
+
+    # ---- 核心技 ----
+    try:
+        import json as _j
+        for cand in (S / f"core_status_{agent}.json", S / "core_status.json"):
+            if not cand.exists():
+                continue
+            d = _j.loads(cand.read_text(encoding="utf-8"))
+            lack = 0
+            for k, v in d.items():
+                if k.startswith("_") or not isinstance(v, dict):
+                    continue
+                for pair in (v.get("costs") or []):
+                    try:
+                        h, nn = int(pair[0]), int(pair[1])
+                    except Exception:
+                        continue
+                    if h < nn:
+                        lack += nn - h
+            if lack:
+                need["core"] = True
+                need["detail"].append(f"核心技还缺 {lack} 份材料")
+            break
+    except Exception:
+        pass
+
+    # ---- 角色等级 ----
+    try:
+        import json as _j
+        f = S / f"status_{agent}.json"
+        if f.exists():
+            d = _j.loads(f.read_text(encoding="utf-8"))
+            lv = d.get("char_level") or d.get("level")
+            if lv:
+                import re as _re
+                _n = _re.sub(r"\D", "", str(lv))
+                if _n and int(_n[:2]) < 60:
+                    need["level"] = True
+                    need["detail"].append(f"角色等级 {lv}（未满 60）")
+    except Exception:
+        pass
+
+    return need
+
+
 def plan(agent: str, slots: list[dict], battery: int,
          need_skill: bool = False, need_core: bool = False) -> dict:
     """生成今天的刷本/材料计划。"""
@@ -135,8 +233,18 @@ def plan(agent: str, slots: list[dict], battery: int,
     farms, mats = [], []
 
     # ---- 按缺口分配驱动盘副本
+    #
+    # **给材料留一份预算**（2026-11-30）。
+    #
+    # 原来是「盘先吃，剩下的给材料」。而盘的缺口通常有好几个，
+    # 于是 `left < COST_PATROL` 时材料一份都分不到 —— 真跑那轮就是这样：
+    # 两块盘各 60 电，240 电花掉 120，而技能/核心技/等级一个都没排上。
+    #
+    # 现在：如果有材料需求，盘最多用 70% 电量。
+    _want_mat = need_skill or need_core
+    _cap = int(battery * 0.7) if _want_mat else battery
     for g in gaps:
-        if left < COST_PATROL:
+        if left < COST_PATROL or (battery - left) + COST_PATROL > _cap:
             break
         set_name = g["set"]
         dungeon = dungeons.get(set_name)
