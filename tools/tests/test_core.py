@@ -15364,3 +15364,42 @@ class TestEverySetIsCovered(unittest.TestCase):
             self.fail("这些名字已经不该在 `KNOWN_GAP` 里了（已补进角色库，"
                       "或已不在 `vocab.SETS`）—— 把棘轮收紧：\n  "
                       + "\n  ".join(sorted(stale)))
+
+class TestEveryChallengeBossHasAMaterial(unittest.TestCase):
+    """`专业挑战室_全部boss` 里**每一个** boss，都要有至少一条材料映射。
+
+    ## 为什么（2026-11-30）
+
+    审计 BUG-045 说「16 个高维数据只覆盖 6 个」。我一开始只补到 9 条，
+    剩下 7 个查不到 —— 那 7 个 boss 就在这个账号的名单里，却一条材料都没有。
+
+    后来靠多源交叉补齐到 12/12（见 `KNOWN-GAPS.md`）。
+    这条钉住「名单里的 boss 不许没材料」—— 以后游戏加了新 boss，
+    `--list` 能读到它，这条就会红，提醒去补材料名。
+
+    ## 注意
+
+    `_全部boss` 只是**这个账号已解锁的**，不是游戏里的全部
+    （用户 2026-11-30 指出的那个坑）。所以这条只约束「账号能看到的」，
+    **不能反向推断「没材料 = 不存在」**。
+    """
+
+    def test_all_bosses_covered(self):
+        import json
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        d = json.loads((root / "dungeon_data.json")
+                       .read_text(encoding="utf-8"))
+        bosses = d.get("专业挑战室_全部boss") or []
+        hv = d.get("专业挑战室_高维数据对照") or {}
+        if not bosses:
+            self.skipTest("没有 _全部boss 名单")
+        covered = {str(v).strip("「」").strip() for v in hv.values()}
+        missing = sorted({str(b).strip("「」").strip() for b in bosses}
+                         - covered)
+        self.assertEqual(
+            missing, [],
+            "这些 boss 在专业挑战室名单里，但对照表里没有它们的材料名 —— "
+            "去查它们的「高维数据」叫什么，补进 "
+            "`专业挑战室_高维数据对照`：\n  " + "\n  ".join(missing))
+
