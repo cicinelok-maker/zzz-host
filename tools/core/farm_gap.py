@@ -225,7 +225,8 @@ def detect_needs(agent: str) -> dict:
 
 
 def plan(agent: str, slots: list[dict], battery: int,
-         need_skill: bool = False, need_core: bool = False) -> dict:
+         need_skill: bool = False, need_core: bool = False,
+         need_level: bool = False, need_wengine: bool = False) -> dict:
     """生成今天的刷本/材料计划。"""
     dungeons = load_sets()
     gaps = analyze(agent, slots)
@@ -234,46 +235,78 @@ def plan(agent: str, slots: list[dict], battery: int,
 
     # （驱动盘的分配挪到函数末尾了 —— 见下面「盘用剩下的」）
 
-    # ---- 材料缺口
+    # ---- 按用户定的**养成优先级**分配电量（2026-12-01 定案）
     #
-    # **按用户定的优先级分配电量**（2026-12-01）：
+    # 用户原话：
     #
     #   「得先把基础打好再去慢慢搞盘，电量优先按我说的那个顺序分配」
-    #   顺序是：**等级 -> 武器 -> 技能 -> 核心技 -> 驱动盘**
+    #   顺序：**等级 -> 武器 -> 技能 -> 核心技 -> 驱动盘**
     #
-    # ## 关键理解
+    # ## 电量只用于刷本
     #
-    # 电量**只用于刷本**。等级/武器/技能/核心技本身不花电量，它们缺的是材料。
-    # 所以「按顺序分配电量」= **按这个顺序决定刷什么本**，
-    # **驱动盘排最后** —— 不是「盘吃 70%」，是「盘吃剩下的」。
+    # 等级/武器/技能/核心技本身不花电量，它们缺的是**材料**。
+    # 所以「按顺序分配电量」= **按这个顺序决定刷什么本**，盘排最后。
     #
-    # 之前是「盘先吃 70%，材料用剩下的」，正好反了。
+    # ## 五个系统对应的副本（`zzz_agent_plan.py --list` 真机读出来的）
     #
-    # ## 现在
+    #   【实战模拟室】
+    #       代理人晋升   <- 等级材料（认证章 / 调查员记录）
+    #       音擎改装     <- 武器材料（蓄电池）
+    #       代理人技能   <- 技能材料（特化芯片）
+    #   【专业挑战室】   <- 核心技材料
+    #   【区域巡防】     <- 驱动盘
     #
-    # ① 技能材料（模拟室）—— 对应「技能」，排在盘之前
-    # ② 核心技材料（专业挑战室）—— 排在盘之前
-    # ③ 驱动盘 —— **最后，用剩下的电量**
+    # **这五个名字是游戏里的原文，不是我编的。**
     #
-    # 等级和武器的材料副本名还没有对照表（见 KNOWN-GAPS），
-    # 所以现在只能覆盖「技能 / 核心技 / 盘」三段；
-    # **等那两张表补上，就把它们插到最前面。**
-    if need_skill and left >= COST_SIM * MAX_CARDS:
-        n = min(left // (COST_SIM * MAX_CARDS), 3)
-        mats.append({"kind": "代理人技能·共鸣测试", "cards": MAX_CARDS,
-                     "times": n, "cost": n * COST_SIM * MAX_CARDS,
-                     "why": "技能材料不足"})
-        left -= n * COST_SIM * MAX_CARDS
-    if need_core and left >= COST_CHALLENGE:
-        n = min(left // COST_CHALLENGE, 3)
-        mats.append({"kind": "专业挑战室·空域戒戍者", "times": n,
-                     "cost": n * COST_CHALLENGE, "why": "核心技材料不足"})
-        left -= n * COST_CHALLENGE
+    # ## 参数
+    #
+    # `need_*` 为真才排那一段。调用方用 `detect_needs()` 读 state 判断，
+    # 不靠用户手动加开关。
 
-    # ---- **盘用剩下的**（用户明确：盘是最后、慢慢刷的）
+    # ## 优先级的正确语义（2026-12-01，实测抓到的错）
     #
-    # 这一段原来在函数开头（盘先吃），现在挪到最后。
-    # 有材料需求时盘不设比例上限 —— 它天然拿不到多少，因为材料先分走了。
+    # 第一版是「按顺序能塞就塞」—— 于是 240 电、四样全缺时排出：
+    #
+    #     等级 100 -> 武器 100 -> （技能要 100 但只剩 40，跳过）
+    #              -> 核心技 40        <- **越过了技能**
+    #
+    # 而用户要的顺序是 等级 -> 武器 -> **技能** -> 核心技。
+    # **「能塞就塞」不是优先级，那是填充。**
+    #
+    # 现在：**某一段排不上就停**，不给更低的段让路。
+    # 剩的电量留着，计划里会写「这段还差多少，下一轮优先」。
+    _starved = []
+
+    def _take(kind: str, cost: int, why: str) -> bool:
+        """按优先级排一段。排不上返回 False（调用方据此停）。"""
+        nonlocal left
+        if left < cost:
+            _starved.append({"kind": kind, "need": cost - left, "why": why})
+            return False
+        mats.append({"kind": kind, "times": 1, "cost": cost, "why": why})
+        left -= cost
+        return True
+
+    _sim = COST_SIM * MAX_CARDS
+
+    _ok = True
+    # ① 等级（用户排第一：「先把基础打好」的地基）
+    if _ok and need_level:
+        _ok = _take("实战模拟室·代理人晋升", _sim, "等级材料不足")
+    # ② 武器 / 音擎
+    if _ok and need_wengine:
+        _ok = _take("实战模拟室·音擎改装", _sim, "音擎材料不足")
+    # ③ 技能
+    if _ok and need_skill:
+        _ok = _take("实战模拟室·代理人技能", _sim, "技能材料不足")
+    # ④ 核心技
+    if _ok and need_core:
+        _take("专业挑战室·空域戒戍者", COST_CHALLENGE, "核心技材料不足")
+
+    # ⑤ **驱动盘 —— 最后，用剩下的**
+    #
+    # 用户原话：「驱动盘都是慢慢刷得慢慢养的，把前面的基础打好才去搞驱动盘」。
+    # 所以**不设比例上限** —— 它天然拿不到多少，因为前面四段先分走了。
     for g in gaps:
         if left < COST_PATROL:
             break
@@ -303,7 +336,8 @@ def plan(agent: str, slots: list[dict], battery: int,
             merged[k] = dict(f)
     farms = list(merged.values())
 
-    return {"farms": farms, "materials": mats, "left": left, "gaps": gaps}
+    return {"farms": farms, "materials": mats, "left": left,
+            "gaps": gaps, "starved": _starved}
 
 
 def report(p: dict) -> str:
