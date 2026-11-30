@@ -230,20 +230,33 @@ def switch_to_detail(ui: Ui) -> bool:
             print("  点了主标签但没看到「需要获取的材料」区块")
             return False
 
-    # ---- ② 滚下去找真表头 ----
-    for _k in range(10):
+    # ---- ② **慢慢**滚下去找真表头 ----
+    #
+    # **别滚太快**（2026-12-01，用户提醒）。
+    #
+    # 第一版是 `wheel(-3, wait=0.6)` —— 一次 3 格、只等 0.6 秒。
+    # **滚太快会把内容甩出视野，OCR 直接漏掉那一屏**，于是「滚了还是找不到」。
+    #
+    # `select_agent` 里逐屏找名字用的是 `wheel(-1, wait=1.4)` ——
+    # **一次一格、等 1.4 秒**，那是这轮里唯一稳定过的参数。
+    #
+    # 所以这里也照它来：**1 格 + 1.0 秒**，滚 20 次（20 格够滚到底）。
+    #
+    # 另外「滚过头」也是一种失败：表头滚出视野后，再滚多少次都看不到。
+    # 所以每次滚完**先查一遍**，看到就停。
+    for _k in range(20):
         vs.frame(force=True)
         t = vs.text((430, 380, 1800, 1080))
         if "所需" in t and ("仍需" in t or "已有" in t):
             return True
         try:
             inp.move(1200, 700)
-            inp.wheel(-3, wait=0.6)
+            inp.wheel(-1, wait=1.0)      # 一格 + 等 1 秒
         except Exception:
             pass
-        time.sleep(0.4)
+        time.sleep(0.3)
 
-    print("  滚了 10 次也没看到真表头（需要「所需」+「仍需/已有」）")
+    print("  慢慢滚了 20 格也没看到真表头（需要「所需」+「仍需/已有」）")
     return False
 
 
