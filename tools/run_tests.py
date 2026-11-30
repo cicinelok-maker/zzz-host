@@ -45,9 +45,44 @@ def main() -> int:
     sys.path.insert(0, str(HERE))
     sys.path.insert(0, str(HERE.parent))
 
+    # **`test_live.py` 必须排除**（2026-11-30 修）。
+    #
+    # 契约是「`run_tests` 不碰游戏」—— 干净机器上也能全绿。
+    # 而 `test_live.py` 里的用例**真的会建 `Vision()` / `Input()`**、
+    # 读游戏窗口、看分辨率。
+    #
+    # 原来这里写的是 `pattern="test_*.py"` —— **它把 `test_live.py` 一起收了**。
+    # 于是：
+    #   · 游戏开着 -> 多跑 7 条真机用例（`run_tests` 从 660 变 666）
+    #   · 游戏没开 -> 那 7 条 skip，**看起来还是全绿**
+    #
+    # 后者更糟：**一条「跳过也算绿」的用例，在干净机器上等于不存在**，
+    # 而它又会让人以为「run_tests 覆盖了真机」。
+    #
+    # 现在：`discover` 完之后把那一个模块的用例剔掉。
+    # **不用 `pattern="test_core.py"`** —— 那样以后新加的测试文件会被漏掉。
     loader = unittest.TestLoader()
-    suite = loader.discover(str(TESTS), pattern="test_*.py",
+    found = loader.discover(str(TESTS), pattern="test_*.py",
                             top_level_dir=str(HERE))
+
+    #: **故意不进 `run_tests` 的模块**（要游戏窗口）
+    LIVE_ONLY = {"tests.test_live"}
+
+    def _strip(suite):
+        keep = []
+        for t in suite:
+            if isinstance(t, unittest.TestSuite):
+                keep.append(_strip(t))
+            elif type(t).__module__ in LIVE_ONLY:
+                continue
+            else:
+                keep.append(t)
+        out = unittest.TestSuite()
+        for k in keep:
+            out.addTest(k)
+        return out
+
+    suite = _strip(found)
 
     if suite.countTestCases() == 0:
         print("✘ 一个用例都没找到")

@@ -15552,3 +15552,60 @@ class TestFailureCaptureAndRotation(unittest.TestCase):
                             f"没有留说明行：{lines[:2]}")
             self.assertEqual(lines[-1], "99", "没留最后一行")
             self.assertEqual(lines[-10], "90", "留的不是最近 10 行")
+
+
+class TestRunTestsDoesNotTouchTheGame(unittest.TestCase):
+    """`run_tests` 必须**排除** `test_live.py`（2026-11-30）。
+
+    ## 破过一次
+
+    `run_tests.py` 原来写 `discover(pattern="test_*.py")` ——
+    **把 `test_live.py` 一起收了**。而那个文件里的用例真的会建
+    `Vision()` / `Input()`、读游戏窗口。
+
+    后果两半都不对：
+
+    · 游戏开着 -> `run_tests` 多跑 7 条真机用例（660 -> 666）
+    · 游戏没开 -> 那几条 skip，**看着还是全绿**
+
+    **后者更糟**：一条「跳过也算绿」的用例在干净机器上等于不存在，
+    而它又会让人以为「`run_tests` 覆盖了真机」。
+
+    ## 这条守什么
+
+    `run_tests.py` 里必须有 `test_live` 的排除名单，
+    而且 `LIVE_ONLY` 得真的被用上。
+    """
+
+    def test_run_tests_excludes_live(self):
+        """**读 AST 拿 `LIVE_ONLY` 的实际值**，不做源码子串断言。
+
+        第一版写的是三条 `assertIn("test_live", src)` —— 被
+        `TestSubstringAssertionRatchet` 拦了，而且**它本来就是弱断言**：
+        源码里出现这几个字符不代表排除逻辑真的对。
+
+        现在直接解析 `run_tests.py`，找出 `LIVE_ONLY = {...}` 这个赋值，
+        看它**是不是真的包含** `tests.test_live`。
+        """
+        import ast
+        import pathlib
+
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "run_tests.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+
+        live_only = None
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Assign):
+                continue
+            for tgt in node.targets:
+                if isinstance(tgt, ast.Name) and tgt.id == "LIVE_ONLY":
+                    try:
+                        live_only = ast.literal_eval(node.value)
+                    except Exception:
+                        live_only = None
+        self.assertIsNotNone(live_only, "run_tests.py 里没有 LIVE_ONLY 赋值")
+        self.assertIn(
+            "tests.test_live", live_only,
+            f"LIVE_ONLY 是 {live_only}，没排除 test_live —— "
+            f"它会 `discover` 收进来，`run_tests` 就碰游戏了")
