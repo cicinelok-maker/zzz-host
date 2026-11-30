@@ -1382,14 +1382,89 @@ class TestNoProgressIsFailure(unittest.TestCase):
             self.assertIn(ret, src, f"{name} 没有非零返回")
 
     def test_wengine_zero_ops_returns_1(self):
-        """具体一点：音擎一次操作都没有时必须返回 1。"""
+        """音擎**零操作**时的退出码要分开：满级 -> 0，其余 -> 1。
+
+        ## 原来是「一律 return 1」
+
+        真跑一轮（2026-11-30）实测：
+
+        ```
+        开始升级：等级60/60
+        完成：有效操作 0 次，最终等级 60/60
+        ✘ 一次都没做成（材料不足或面板打不开）
+        ```
+
+        **60/60 是满级** —— 那是「无事可做」，不是失败。
+        而它 return 1，上层 `zzz_daily` 跟着报「[!] 没做成事（材料不足）」。
+
+        **一条「已经做完」被报成「做不成」，方向完全反了。**
+
+        ## 现在守两条
+
+        · 满级的分支必须 `return 0`（在 `if total_up == 0` **之前**）
+        · 真正的零操作仍然 `return 1`
+        """
+        import ast
         import pathlib
+
         src = (pathlib.Path(__file__).resolve().parent.parent
                / "zzz_wengine.py").read_text(encoding="utf-8")
-        i = src.index("if total_up == 0")
-        after = src[i:i + 200]
-        self.assertIn("return 1", after,
-                      "「if total_up == 0」后面没有 return 1")
+        tree = ast.parse(src)
+
+        def _ret_ints(fn_node):
+            """一个 If 节点体里所有的 return 字面量整数。"""
+            out = []
+            for n in ast.walk(fn_node):
+                if isinstance(n, ast.Return) and isinstance(n.value, ast.Constant):
+                    if isinstance(n.value.value, int):
+                        out.append(n.value.value)
+            return out
+
+        def _is_full_grade(node):
+            """`reason == "满级"` 这种比较。"""
+            for n in ast.walk(node.test):
+                if isinstance(n, ast.Compare):
+                    for c in n.comparators:
+                        if isinstance(c, ast.Constant) and c.value == "满级":
+                            return True
+            return False
+
+        def _is_zero_ops(node):
+            for n in ast.walk(node.test):
+                if isinstance(n, ast.Compare):
+                    if (isinstance(n.left, ast.Name)
+                            and n.left.id == "total_up"):
+                        return True
+            return False
+
+        full = [n for n in ast.walk(tree)
+                if isinstance(n, ast.If) and _is_full_grade(n)]
+        zero = [n for n in ast.walk(tree)
+                if isinstance(n, ast.If) and _is_zero_ops(n)]
+
+        self.assertTrue(full, "没有 `reason == \"满级\"` 的分支")
+        self.assertTrue(zero, "没有 `total_up == 0` 的分支")
+
+        # ① 满级那条必须 return 0
+        #    **读 AST，不读文本** —— 第一版用 `re.search` 扫源码，
+        #    而紧邻的注释里写着「原来无条件 `return 0`」，
+        #    于是把 `return 0` 改成 `return 1` 之后正则**照样匹配**，
+        #    变异验证没抓到。注释不是代码。
+        self.assertIn(
+            0, _ret_ints(full[0]),
+            f"「满级」分支的返回值是 {_ret_ints(full[0])}，不是 0 —— "
+            f"满级会被当成失败")
+
+        # ② 零操作那条仍然 return 1
+        self.assertIn(
+            1, _ret_ints(zero[0]),
+            f"「total_up == 0」分支的返回值是 {_ret_ints(zero[0])}，没有 1 —— "
+            f"真失败会被当成成功")
+
+        # ③ 满级那条在源码里必须**先出现**（先判满级，再判零操作）
+        self.assertLess(
+            full[0].lineno, zero[0].lineno,
+            "「满级」的判断必须在「零操作」之前")
 
 
 class TestGrindGapDetection(unittest.TestCase):

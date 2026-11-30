@@ -372,15 +372,43 @@ def _snap_all(agent: str) -> dict:
     return snap
 
 
-def _diff(before: dict, after: dict) -> list[tuple[str, object, object]]:
-    """对比两份快照。只返回有变化的（None 不算变化）。"""
+def _diff(before: dict, after: dict) -> list[tuple[str, object, object, str]]:
+    """对比两份快照。**每项都返回，并标出它属于哪种情况**。
+
+    ## 为什么改了（2026-11-30，真跑一轮之后）
+
+    原来是「**只返回有变化的**」。于是没变化时返回空列表，调用方只能打一句：
+
+        没有可对比的变化 —— 要么没做成事，要么两边都没读到
+
+    **那句话把三件完全不同的事糊成一件：**
+
+    | 真实情况 | 该怎么办 |
+    |---|---|
+    | 两边都读到了，值**没变** | **这是「没进展」** —— 该看是材料不够还是计划没算到 |
+    | 有一边是 `None` | **读不到** —— 该修读取，不是修计划 |
+    | 两边都 `None` | 同上 |
+
+    **真跑那一轮就是第一种**（21.0 → 21.0，两边都读到了），
+    而那句话让人以为「可能根本没读到」，方向完全错了。
+
+    ## 现在的返回
+
+    `[(key, before, after, status)]`，`status` 是：
+
+    · `"变"`   —— 两边都读到，值变了
+    · `"未变"` —— 两边都读到，值没变
+    · `"读不到"` —— 至少一边是 None
+    """
     out = []
     for k in before:
         b, a = before.get(k), after.get(k)
         if b is None or a is None:
-            continue
-        if a != b:
-            out.append((k, b, a))
+            out.append((k, b, a, "读不到"))
+        elif a != b:
+            out.append((k, b, a, "变"))
+        else:
+            out.append((k, b, a, "未变"))
     return out
 
 
@@ -866,10 +894,31 @@ def main() -> int:
             _after = _snap_all(args.agent)
             _chg = _diff(_snap_before, _after)
             print("\n=== 本轮变化（全部系统）===")
-            if not _chg:
-                print("  （没有可对比的变化 —— 要么没做成事，要么两边都没读到）")
-            for _k, _b, _a in _chg:
-                print(f"  {_k:<14} {_b} → {_a}")
+
+            _changed = [x for x in _chg if x[3] == "变"]
+            _same = [x for x in _chg if x[3] == "未变"]
+            _unread = [x for x in _chg if x[3] == "读不到"]
+
+            if _changed:
+                print("  【变了】")
+                for _k, _b, _a, _ in _changed:
+                    print(f"    {_k:<14} {_b} → {_a}")
+            if _same:
+                print("  【没变 —— 两边都读到了，只是值一样】")
+                for _k, _b, _a, _ in _same:
+                    print(f"    {_k:<14} {_b} → {_a}")
+            if _unread:
+                print("  【读不到 —— 至少一边没数据，这几项**不能拿来判断进展**】")
+                for _k, _b, _a, _ in _unread:
+                    print(f"    {_k:<14} {_b} → {_a}")
+
+            if not _changed:
+                print()
+                if _same and not _unread:
+                    print("  **全部读到了，但一项都没变** —— 这不是「没读到」，")
+                    print("  是这一轮真的没推进（材料不够 / 计划没算到该刷什么）。")
+                elif _unread and not _same:
+                    print("  **一项都没读到** —— 优先查读取，不是查计划。")
             if _snap_before.get("材料库存_总数") is not None:
                 from core import inventory as _iv
                 _ag = _iv.age_hours()

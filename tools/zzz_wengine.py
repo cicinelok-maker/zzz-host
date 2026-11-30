@@ -396,13 +396,41 @@ def cmd_auto(ui: Ui, m: Machine, agent: str, times: int) -> int:
     print(f"\n  开始升级：等级{lv}/{cap}")
 
     total_up = 0
+    # **记下「为什么退出循环」**（2026-11-30，真跑一轮发现的）。
+    #
+    # 原来这里没有任何 reason —— 循环怎么退的都一样，最后只看 `total_up == 0`
+    # 就报「材料不足或面板打不开」。
+    #
+    # 而**「已经满级」也是 `total_up == 0`**：
+    #
+    #     if lv >= cap > 0 and cap >= 60:
+    #         break          <- 满级，一次都没升，但**这完全正常**
+    #
+    # 真跑那一轮的实际输出：
+    #
+    #     已经是目标音擎，跳过换装
+    #     开始升级：等级60/60
+    #     完成：有效操作 0 次，最终等级 60/60
+    #     ✘ 一次都没做成（材料不足或面板打不开）      <- 假报错
+    #
+    # **「无事可做」被当成「失败」并 return 1**，上层 `zzz_daily` 跟着报
+    # 「[!] 没做成事（材料不足）」。
+    #
+    # 现在三种情况分开：
+    #   · 满是级    -> 「已满级(60/60)，无需升级」 + **return 0**
+    #   · 材料不足  -> 「材料不足」
+    #   · 面板打不开 -> 「面板打不开」
+    reason = ""          # "" | "满级" | "读不到" | "材料不足" | "面板打不开"
+
     for _ in range(times * 2 + 6):
         vs.frame(force=True)
         lv, cap = parse_level(vs.text(R_DETAIL))
         if lv < 0:
             print("    读不到等级，停止")
+            reason = "读不到"
             break
         if lv >= cap > 0 and cap >= 60:
+            reason = "满级"
             break
         if can_ascend(vs):
             inp.click(BTN_ASCEND[0], BTN_ASCEND[1], wait=2.8)
@@ -414,20 +442,24 @@ def cmd_auto(ui: Ui, m: Machine, agent: str, times: int) -> int:
                     vs.frame(force=True)
             if can_ascend(vs):
                 print("    进阶失败（材料不足？）")
+                reason = "材料不足"
                 break
             total_up += 1
             continue
         b = vs.find("强化", (1600, 960, 1900, 1080))
         if not b:
+            reason = "面板打不开"
             break
         inp.click(b["cx"], b["cy"], wait=3.2)
         vs.frame(force=True)
         if not in_panel(vs):
             print("    强化面板没打开，停止")
+            reason = "面板打不开"
             break
         ups, _mods = upgrade_loop_once(ui)
         if ups == 0:
             print("    强化没有进度（材料不足）")
+            reason = "材料不足"
             break
         total_up += ups
         inp.key("esc", wait=1.6)
@@ -436,12 +468,25 @@ def cmd_auto(ui: Ui, m: Machine, agent: str, times: int) -> int:
 
     lv, cap = parse_level(ui.vs.text(R_DETAIL))
     print(f"\n完成：有效操作 {total_up} 次，最终等级 {lv}/{cap}")
+
+    # **满级 = 成功**（无事可做不是失败）
+    if reason == "满级":
+        print(f"  ✔ 已满级（{lv}/{cap}），无需升级")
+        return 0
+
     # **一次都没强化成功就不是成功**（BUG-087）。
     #
     # 原来无条件 `return 0` —— 上层 `zzz_daily --from-targets` 看到 0
     # 就认为这步过了，继续下一步，用户完全不知道音擎其实没升。
     if total_up == 0:
-        print("  ✘ 一次都没做成（材料不足或面板打不开）")
+        # **三种原因分开报**，别合成一句「材料不足或面板打不开」——
+        # 前者去刷材料有用，后两者再刷一万次也没用。
+        _why = {
+            "读不到": "读不到等级（面板/OCR 问题，不是材料）",
+            "材料不足": "材料不足（去刷材料有用）",
+            "面板打不开": "强化面板打不开（**不是材料问题**，再刷也没用）",
+        }.get(reason, "原因未知（既没进循环也没记到原因）")
+        print(f"  ✘ 一次都没做成：{_why}")
         return 1
     return 0
 
