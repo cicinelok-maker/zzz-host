@@ -518,7 +518,7 @@ def grid_names(vs, region=(250, 150, 1700, 1050)) -> set:
     return out
 
 
-def select_agent(ui: Ui, name: str, max_scroll: int = 40) -> bool:
+def select_agent(ui: Ui, name: str, max_scroll: int = 80) -> bool:
     """在养成指南里切到指定角色。
 
     ## 实现：用 ⊞ 网格按名字点
@@ -619,10 +619,21 @@ def select_agent(ui: Ui, name: str, max_scroll: int = 40) -> bool:
     # 现在：`-2`（和一行高度重叠，不会跳行）+ 等 `wait_still` 真的停住。
     # `max_scroll` 从 20 提到 40 —— 步长减半，覆盖范围不变。
     last_sig = ""
+    _same = 0
+    # **一屏只滚 1 格**（2026-11-30，用户提示后改的）。
+    #
+    # 原来 `wheel(-2)` + `wait=1.0`。用户看日志后说：「会不会又是因为你滚得太快
+    # 导致一整行都被略过了」。
+    #
+    # 网格一行大概 2~3 格 —— `-2` 已经接近一行高度，**只要实际行高比你估的小，
+    # 就会整行跳过**。而 `-1` 一定小于一行，最坏情况是同一行读两次（去重就行）。
+    #
+    # 代价是屏数翻倍；`max_scroll` 从 40 提到 80 覆盖同样的范围。
+    # **慢一点，但不会漏。**
     for k in range(max_scroll + 1):
         if k > 0:
             inp.move(900, 600)
-            inp.wheel(-2, wait=1.0)
+            inp.wheel(-1, wait=1.4)
             # **等列表真的停住**再截帧。`wait_still` 失败就退回固定等待
             # （老版本 OneDragon 上它可能抛）。
             try:
@@ -633,7 +644,14 @@ def select_agent(ui: Ui, name: str, max_scroll: int = 40) -> bool:
 
         sig = vs.text((250, 250, 1650, 1000))
         if k > 0 and sig == last_sig:
-            break
+            # **连续 3 次一模一样**才认为到底了（2026-11-30）。
+            # 原来 1 次就 break —— 而面板重算时会出现「这一帧还没更新」，
+            # 于是**在一屏还没读到的位置提前退出**。
+            _same += 1
+            if _same >= 3:
+                break
+        else:
+            _same = 0
         last_sig = sig
 
         # **搜索区域放宽**（2026-11-30）：原来 (250,250)-(1650,1000)，
