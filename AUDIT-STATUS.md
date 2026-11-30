@@ -109,3 +109,60 @@
 
 3. **「不抛」≠「返回 None」** —— 失败现场捕捉那次，我的期望写错了：
    截图失败、OCR 失败，但目录建成了，于是返回了 Path。**那不是 bug。**
+
+
+## A2 `audit_hardcode` 的「未知角色静默回落」 —— **不成立**（2026-11-30 实测）
+
+### `audit_hardcode` 报的是什么
+
+```
+=== C. 不在角色库的角色会怎样 ===
+  '不存在的角色'  -> 归一 '不存在的角色'  定位=强攻  来源=职业模板  四件套=空
+  '佩洛伊思'      -> 同上
+  ''             -> 同上
+```
+
+### 为什么不成立
+
+**它测的是 `core.agent_cfg.cfg_of()` 这一层** —— 而那是**兜底函数**，
+职责就是「字段缺了用模板补」。
+
+**所有工具的入口都在它前面先校验了名字**：
+
+| 命令 | 输入 | 实测结果 |
+|---|---|---|
+| `zzz_daily` | `不存在的角色` | **`exit=3`** + 「不在角色库里。可用角色见 tools/disc_meta.json（共 64 个）」 |
+| `zzz_daily` | `佩洛伊思`（打错字） | **自动纠正** →「（角色名「佩洛伊思」→「佩洛伊斯」）」+ `exit=0` |
+| `zzz_daily` | `""`（空） | **`exit=2`** + 两种用法提示 |
+| `zzz_plan` | `不存在的角色` | **`exit=3`** + 同上 |
+| `zzz_plan` | `佩洛伊思` | **自动纠正** + `exit=0` |
+| `zzz_disc_daily` | `不存在的角色` | **`exit=3`** + 同上 |
+
+代码位置（三个花电量的工具一致）：
+
+```python
+_canon = resolve_agent(args.agent, allow_unknown=args.force_unknown)
+if _canon != args.agent:
+    print(f"（角色名「{args.agent}」→「{_canon}」）")
+from core.agent_cfg import is_known
+if not is_known(args.agent):
+    _warn_unknown(args.agent)
+```
+
+`resolve_agent()` 的 docstring 就写着「**不返回默认值 —— 静默走默认是最糟的失败方式**」。
+
+### 结论
+
+**用户能走到的路径上，未知角色是硬失败的，不会拿错角色花电量。**
+
+`cfg_of()` 的模板兜底**只在调用方已经确认过名字之后**才会走到
+（比如「这个角色在库里，但它缺 `主词条` 字段」—— 那时用模板补是对的）。
+
+### 那 `audit_hardcode` 要怎么改
+
+**不该判 `cfg_of()` 的返回值** —— 那是兜底层。
+应该判**工具入口**：拿一个不存在的名字跑 `--help` 之外的路径，
+**要求 exit 非 0**。
+
+（这一条改动不大，但 `audit_hardcode` 现在不判罚只 print，
+所以不影响发布。留作 TODO。）
