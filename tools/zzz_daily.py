@@ -722,14 +722,24 @@ def main() -> int:
     # 「没做成事」的计数：用来决定退出码（BUG-087）
     _noprog = {"steps": 0, "tried": 0}
     steps = [
+        # **顺序按用户的养成观定**（2026-12-01，用户原话）：
+        #
+        #   「应该是先从等级到武器到技能到核心技能最后才是驱动盘，
+        #     而且驱动盘这种词条随机得每天刷，
+        #     驱动盘都是慢慢刷得慢慢养的，把前面的基础打好才去搞驱动盘」
+        #
+        # 所以：**等级 -> 武器(音擎) -> 技能 -> 核心技 -> 驱动盘**。
+        #
+        # 原来是「音擎 -> 等级」，反了 —— 而等级是**一切的地基**
+        # （等级不够，技能/核心技的等级上限都卡着）。
+        ("角色等级", "level", [str(HERE / "zzz_level.py"), "up",
+                            "--agent", args.agent, "--auto", "--times",
+                            str(args.level_times)], 4800),
         # 2026-11-24 改成 auto：指名角色 → 判断该装哪块 → 换装 → 升满
         # 原来的 up --lowest 只升当前装备的，不会换装
         ("音擎养成", "wengine", [str(HERE / "zzz_wengine.py"), "auto",
                               "--agent", args.agent, "--times",
                               str(args.wengine_times)], 4800),
-        ("角色等级", "level", [str(HERE / "zzz_level.py"), "up",
-                            "--agent", args.agent, "--auto", "--times",
-                            str(args.level_times)], 4800),
         # **材料转化会消耗低阶材料（BUG-008）。**
         # 原来写死 `--all --confirm`，只要 `--run` 就自动转 5 种技能材料。
         # 现在不加 `--convert` 就置 None（下面的循环会跳过）。
@@ -877,6 +887,17 @@ def main() -> int:
             # 步骤表用 None 表示「本次不跑」（比如没加 --convert 的材料转化）。
             # 必须先判掉 —— 下面会 cmd[0] 取文件名、还会 run(label, cmd, ...)。
             print(f"\n--- {label} --- 跳过（本次未启用）")
+            # **「材料转化」跳过了要说清代价**（2026-12-01，用户确认这是真问题）。
+            #
+            # 用户实测：技能永远「材料不足」。而材料转化是唯一能当天补上的
+            # 办法，它却默认关 —— 而原来只打一句「本次未启用」，
+            # **看不出这是个开关，也看不出不开的代价。**
+            if label == "材料转化":
+                print("      不开的后果：技能 / 核心技 缺材料时会连着失败")
+                print("      想开：加 `--convert`")
+                print("      注意：它执行 zzz_convert.py --all --confirm ——")
+                print("            一次把 5 种低阶技能材料全转掉，**不可逆**")
+                print("      想只转一部分：先跑 python tools/zzz_convert.py --help")
             continue
         if label in _done_before:
             print(f"\n--- {label} --- 断点里已完成，跳过")
