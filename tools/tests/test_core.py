@@ -8265,7 +8265,25 @@ class TestAgentPlanGoDoesNotClickBlindly(unittest.TestCase):
         """
         code = self._code_ap()
         self.assertIn("ROW_GO_LO", code, "没有配对容差常量")
-        self.assertIn("ROW_GO_DY = 80", code, "行内偏移不是 80")
+
+        # **改成验证区间覆盖，不再钉那个死常量**（2026-11-30）。
+        #
+        # 原来这里还有一条 `assertIn("ROW_GO_DY = 80", code)` —— 而那个常量
+        # **全文件 0 处使用**（真正的配对走 `ROW_GO_LO <= dy <= ROW_GO_HI`）。
+        # 我按「死常量」把它删了，测试就红了 —— 说明**这条断言钉的是死代码，
+        # 不是行为**。
+        #
+        # 现在改成验真的东西：**区间必须把实测的偏移全都包住**。
+        # 实测「任务名 → 它那一行的前往」y 差是 79 / 85 / 84（见模块 docstring）。
+        import re as _re
+        m = _re.search(r"ROW_GO_LO,\s*ROW_GO_HI\s*=\s*(\d+)\s*,\s*(\d+)", code)
+        self.assertIsNotNone(m, "ROW_GO_LO/HI 不是字面量，无法验证区间")
+        lo, hi = int(m.group(1)), int(m.group(2))
+        for measured in (79, 84, 85):
+            self.assertTrue(
+                lo <= measured <= hi,
+                f"实测偏移 {measured} 不在配对区间 [{lo}, {hi}] 里 —— "
+                f"会配到别的行，传送到错的副本")
 
     def test_left_rail_is_category_switch(self):
         """左栏是**类别切换**，不是行标签 —— 点它筛右边。"""

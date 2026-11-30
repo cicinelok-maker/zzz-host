@@ -85,7 +85,6 @@ LEFT_RAIL = {
 #: **任务名和它那行的「前往」y 差约 80px**（真机实测 79/85/84）。
 #:
 #: 我原来按 y 差 ≤18 配对 —— 永远配不上，于是配到别的行、传到错的副本。
-ROW_GO_DY = 80
 
 #: 配对时允许的 y 差范围（实测 79/85/84，留余量）
 ROW_GO_LO, ROW_GO_HI = 40, 130
@@ -384,7 +383,6 @@ def go_to(ui: Ui, keyword: str, max_pages: int = 12,
     vs, inp = ui.vs, ui.inp
     kw = (keyword or "").strip()
     if not kw:
-        kv = _norm(kw)
         print("  （没给关键词 —— 只列出面板上能去哪，不点任何东西）")
 
     # 先回顶
