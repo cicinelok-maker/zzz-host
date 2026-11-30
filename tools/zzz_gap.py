@@ -199,17 +199,51 @@ def where_to_farm(mat: str, role: str = "", attr: str = "") -> dict | None:
     # Expert Challenge 的 boss。**所以 RT-14 那条审计判断是错的**，
     # 我当时照着它修也错了 —— 现在用查证过的对照表盖过它。
     #
-    # 表在 `dungeon_data.json` 的 `专业挑战室_高维数据对照`：
-    #   拟造核心 -> 「征服者」        凶刑讣告 -> 恶名·杜拉罕
-    #   拳坠如陨 -> 蛮横力士          深蚀回路 -> 「空域戒戍者」
-    #   喋血秽羽 -> 牲鬼·卫律使者     淬刺蚀芯 -> 秽息行者·蝎骸
-    # 名字取自 game8 / biligame / gamevika，且这 6 个 boss 名
-    # **全部**出现在 `--list` 的真机输出里。
+    # 表在 `dungeon_data.json` 的 `专业挑战室_高维数据对照`。
+    #
+    # **2026-11-30：对照表按 `--list` 真机名单重新校验过。**
+    # 游戏当前的专业挑战室只有这 12 个 boss（存在 `_全部boss`）：
+    #
+    #   征服者 空域戒戍者 牲鬼·卫律使者 秽息行者·蝎骸 秽蚀·狛野真斗
+    #   牲鬼·凶魁愚者 秽息蚀者·阿瓦鲁斯 伐木机 色雷斯人 多佩冈亚·简
+    #   蛮横力士 汉斯·蓄能型
+    #
+    # 而表里原来有 4 条指向**不在这个名单里**的 boss（凶刑讣告/凶名讣告 ->
+    # 恶名·杜拉罕、毁荡突进 -> 提丰·重击者型、殷红震慑 -> 祸首·通缉打手），
+    # 多半是老版本删掉的 —— **那些比「缺一条」更危险**：`where_to_farm`
+    # 会拼出一个点不中的目标名，用户看到「到不了目标界面」，真因却是表里写了
+    # 个不存在的 boss。已经移到 `_已失效映射` 并注明原因。
+    #
+    # 现在表里留的 5 条，boss 名**全部**在 `--list` 的真机输出里。
     if "高维数据" in m:
         _hv = (_load("dungeon_data.json")
                .get("专业挑战室_高维数据对照") or {})
         _key = m.split("：", 1)[-1].split(":", 1)[-1].strip()
         _boss = _hv.get(_key) or _hv.get(m)
+        # **返回前先校验这个 boss 还在不在游戏里**（2026-11-30）。
+        #
+        # `dungeon_data.json` 里有 `专业挑战室_全部boss` —— 那是从
+        # `zzz_agent_plan.py --list` 读到的**真机名单**。
+        #
+        # 表里的映射可能是老版本留下的（实测有 4 条指向已删的 boss）：
+        #
+        #     凶刑讣告 -> 恶名·杜拉罕      毁荡突进 -> 提丰·重击者型
+        #
+        # 那种映射比「缺一条」更危险 —— 拼出来的目标名点不中，
+        # 用户看到「到不了目标界面」，真因却是表里写了个不存在的 boss。
+        #
+        # 所以：**不在名单里 -> 当成 `缺子名`**，让调用方跳过，不硬拼。
+        if _boss:
+            _all = (_load("dungeon_data.json")
+                    .get("专业挑战室_全部boss") or [])
+            if _all:
+                _bn = str(_boss).strip(chr(12300) + chr(12301)).strip()
+                _known = {str(x).strip(chr(12300) + chr(12301)).strip()
+                          for x in _all}
+                if _bn not in _known:
+                    print(f"  ⚠ 对照表里「{_key} -> {_boss}」的 boss "
+                          f"不在游戏当前的专业挑战室名单里 —— 当成缺子名")
+                    _boss = None
         if _boss:
             # **去掉书名号**（BUG-033，2026-11-29）。
             # 对照表里写的是 `「空域戒戍者」`（带书名号），直接拼成
@@ -316,6 +350,16 @@ def where_to_farm(mat: str, role: str = "", attr: str = "") -> dict | None:
     boss_map = (ddata.get("恶名狩猎_材料对照") or {})
     for boss, info in boss_map.items():
         if isinstance(info, dict) and info.get("材料") == m:
+            # **同样校验 boss 还在不在名单里**（2026-11-30）。
+            # `恶名狩猎_全部boss` 是从 `zzz_agent_plan.py --list` 读到的真机名单。
+            # 表里的映射可能是老版本留下的 —— 拼出来点不中就变成「到不了目标界面」。
+            _all = (ddata.get("恶名狩猎_全部boss") or [])
+            if _all:
+                _bn = str(boss).strip(chr(12300) + chr(12301)).strip()
+                _known = {str(x).strip(chr(12300) + chr(12301)).strip() for x in _all}
+                if _bn not in _known:
+                    print(f"  ⚠ 恶名狩猎表里「{boss}」不在游戏当前的名单里 —— 当成缺子名")
+                    boss = ""
             return {"副本": f"恶名狩猎·{boss}", "类型": "boss材料",
                     "每次电量": 60, "每次产出": 2, "周本": True}
 

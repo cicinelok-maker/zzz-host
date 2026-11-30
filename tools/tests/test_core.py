@@ -8357,7 +8357,6 @@ class TestHighDimensionalDataToBoss(unittest.TestCase):
     # 现在 `where_to_farm` 会 strip 掉 `「」`，这张表跟着改。
     WANT = {
         "高维数据：拟造核心": "专业挑战室·征服者",
-        "高维数据：凶刑讣告": "专业挑战室·恶名·杜拉罕",
         "高维数据：拳坠如陨": "专业挑战室·蛮横力士",
         "高维数据：深蚀回路": "专业挑战室·空域戒戍者",
         "高维数据：喋血秽羽": "专业挑战室·牲鬼·卫律使者",
@@ -8371,13 +8370,30 @@ class TestHighDimensionalDataToBoss(unittest.TestCase):
         import zzz_gap as G
         return G.where_to_farm(m, role="强攻", attr="以太")
 
-    def test_six_known_mappings(self):
+    def test_known_mappings(self):
         for m, want in self.WANT.items():
             w = self._w(m)
             self.assertIsNotNone(w, f"{m} 应该能路由")
             self.assertEqual(w["副本"], want, f"{m} 应该去 {want}")
             self.assertFalse(w.get("缺子名"),
                              f"{m} 有对照表了，不该再标缺子名")
+
+    def test_stale_mapping_is_quarantined(self):
+        """指向不存在 boss 的映射**必须**走 `缺子名`，不许硬拼。
+
+        `凶刑讣告 -> 恶名·杜拉罕` 就是这样一条 —— 这个 boss 不在
+        `dungeon_data.json` 的 `专业挑战室_全部boss` 里（那份名单是
+        从 `zzz_agent_plan.py --list` 读到的真机输出）。
+
+        如果它还能返回 `专业挑战室·恶名·杜拉罕`，用户就会去点一个
+        根本不存在的目标，看到「到不了目标界面」而不知道真因。
+        """
+        for m in ("高维数据：凶刑讣告", "高维数据：凶名讣告"):
+            w = self._w(m)
+            self.assertIsNotNone(w)
+            self.assertTrue(
+                w.get("缺子名"),
+                f"{m} 指向的 boss 不在游戏名单里，应该标缺子名，实际 {w}")
 
     def test_unknown_still_marks_missing(self):
         """表里没有的**不许猜** —— 标缺子名，让人去查。"""
