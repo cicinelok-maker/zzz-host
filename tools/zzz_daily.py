@@ -469,9 +469,23 @@ def main() -> int:
                     help="角色不在库里也继续（按强攻模板判定，可能不准）")
     ap.add_argument("agent", nargs="?",
                     help="角色名。用 --from-targets 时可以省略")
+    # **材料转化默认开**（2026-12-01，用户定案的）。
+    #
+    # 用户原话：
+    #   「这个转化的机制你可以查查，本质上就是个升级按钮但是换了个文案，
+    #     看到了直接点就行了」
+    #
+    # `zzz_convert.py` 自己的 docstring 也写着：
+    #   「这个按钮**只在材料不足时出现**。材料够时点进去什么都没有」
+    #
+    # **所以它不是危险批量操作** —— 材料够时它什么也不做，
+    # 缺材料时那是升级的唯一路径。原来按 BUG-008 默认关掉是误判。
+    # 注意：help 里不能有 `**`（TestHelpTextHasNoMarkdown 会拦）。
+    ap.add_argument("--no-convert", action="store_true",
+                    help="不做材料转化。默认会做 —— 它就是升级时那个"
+                         "「转化获取」按钮，材料够时什么也不做")
     ap.add_argument("--convert", action="store_true",
-                    help="真的跑材料转化（会消耗低阶技能材料，不可逆）。"
-                         "不加则跳过这一步")
+                    help="（已废弃，保留只为兼容旧命令）现在默认就开")
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--resume", action="store_true",
                     help="从上次中断的地方继续（读 state/run_checkpoint.json）")
@@ -740,12 +754,11 @@ def main() -> int:
         ("音擎养成", "wengine", [str(HERE / "zzz_wengine.py"), "auto",
                               "--agent", args.agent, "--times",
                               str(args.wengine_times)], 4800),
-        # **材料转化会消耗低阶材料（BUG-008）。**
-        # 原来写死 `--all --confirm`，只要 `--run` 就自动转 5 种技能材料。
-        # 现在不加 `--convert` 就置 None（下面的循环会跳过）。
+        # **材料转化 = 升级时那个「转化获取」按钮**（2026-12-01）。
+        # 默认跑，`--no-convert` 才跳过。理由见参数定义那里的注释。
         ("材料转化", "skill",
          [str(HERE / "zzz_convert.py"), "--all", "--confirm"]
-         if args.convert else None, 1800),
+         if not args.no_convert else None, 1800),
         ("技能升级", "skill", [str(HERE / "zzz_skill.py"), "upgrade",
                             "--agent", args.agent], 2400),
         # 2026-11-24 补：核心技之前漏在步骤外，但 --skip 里却列了 core
@@ -893,11 +906,10 @@ def main() -> int:
             # 办法，它却默认关 —— 而原来只打一句「本次未启用」，
             # **看不出这是个开关，也看不出不开的代价。**
             if label == "材料转化":
-                print("      不开的后果：技能 / 核心技 缺材料时会连着失败")
-                print("      想开：加 `--convert`")
-                print("      注意：它执行 zzz_convert.py --all --confirm ——")
-                print("            一次把 5 种低阶技能材料全转掉，**不可逆**")
-                print("      想只转一部分：先跑 python tools/zzz_convert.py --help")
+                print("      （你加了 --no-convert 才跳过）")
+                print("      它是升级时那个「转化获取」按钮 ——")
+                print("      材料够时什么也不做，缺材料时那是唯一能当天补上的路。")
+                print("      **默认是开的。**")
             continue
         if label in _done_before:
             print(f"\n--- {label} --- 断点里已完成，跳过")

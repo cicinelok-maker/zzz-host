@@ -232,35 +232,32 @@ def plan(agent: str, slots: list[dict], battery: int,
     left = battery
     farms, mats = [], []
 
-    # ---- 按缺口分配驱动盘副本
-    #
-    # **给材料留一份预算**（2026-11-30）。
-    #
-    # 原来是「盘先吃，剩下的给材料」。而盘的缺口通常有好几个，
-    # 于是 `left < COST_PATROL` 时材料一份都分不到 —— 真跑那轮就是这样：
-    # 两块盘各 60 电，240 电花掉 120，而技能/核心技/等级一个都没排上。
-    #
-    # 现在：如果有材料需求，盘最多用 70% 电量。
-    _want_mat = need_skill or need_core
-    _cap = int(battery * 0.7) if _want_mat else battery
-    for g in gaps:
-        if left < COST_PATROL or (battery - left) + COST_PATROL > _cap:
-            break
-        set_name = g["set"]
-        dungeon = dungeons.get(set_name)
-        if not dungeon:
-            continue
-        # 这个本还掉哪些别的套装（算期望用）
-        others = [x for x in sets_of_dungeon().get(dungeon, []) if x != set_name]
-        hit = 1.0 / (1 + len(others)) if others else 1.0
-        farms.append({
-            "dungeon": dungeon, "set": set_name, "times": 1,
-            "cost": COST_PATROL, "why": g["why"],
-            "hit_rate": hit, "also": others,
-        })
-        left -= COST_PATROL
+    # （驱动盘的分配挪到函数末尾了 —— 见下面「盘用剩下的」）
 
     # ---- 材料缺口
+    #
+    # **按用户定的优先级分配电量**（2026-12-01）：
+    #
+    #   「得先把基础打好再去慢慢搞盘，电量优先按我说的那个顺序分配」
+    #   顺序是：**等级 -> 武器 -> 技能 -> 核心技 -> 驱动盘**
+    #
+    # ## 关键理解
+    #
+    # 电量**只用于刷本**。等级/武器/技能/核心技本身不花电量，它们缺的是材料。
+    # 所以「按顺序分配电量」= **按这个顺序决定刷什么本**，
+    # **驱动盘排最后** —— 不是「盘吃 70%」，是「盘吃剩下的」。
+    #
+    # 之前是「盘先吃 70%，材料用剩下的」，正好反了。
+    #
+    # ## 现在
+    #
+    # ① 技能材料（模拟室）—— 对应「技能」，排在盘之前
+    # ② 核心技材料（专业挑战室）—— 排在盘之前
+    # ③ 驱动盘 —— **最后，用剩下的电量**
+    #
+    # 等级和武器的材料副本名还没有对照表（见 KNOWN-GAPS），
+    # 所以现在只能覆盖「技能 / 核心技 / 盘」三段；
+    # **等那两张表补上，就把它们插到最前面。**
     if need_skill and left >= COST_SIM * MAX_CARDS:
         n = min(left // (COST_SIM * MAX_CARDS), 3)
         mats.append({"kind": "代理人技能·共鸣测试", "cards": MAX_CARDS,
@@ -272,6 +269,26 @@ def plan(agent: str, slots: list[dict], battery: int,
         mats.append({"kind": "专业挑战室·空域戒戍者", "times": n,
                      "cost": n * COST_CHALLENGE, "why": "核心技材料不足"})
         left -= n * COST_CHALLENGE
+
+    # ---- **盘用剩下的**（用户明确：盘是最后、慢慢刷的）
+    #
+    # 这一段原来在函数开头（盘先吃），现在挪到最后。
+    # 有材料需求时盘不设比例上限 —— 它天然拿不到多少，因为材料先分走了。
+    for g in gaps:
+        if left < COST_PATROL:
+            break
+        set_name = g["set"]
+        dungeon = dungeons.get(set_name)
+        if not dungeon:
+            continue
+        others = [x for x in sets_of_dungeon().get(dungeon, []) if x != set_name]
+        hit = 1.0 / (1 + len(others)) if others else 1.0
+        farms.append({
+            "dungeon": dungeon, "set": set_name, "times": 1,
+            "cost": COST_PATROL, "why": g["why"],
+            "hit_rate": hit, "also": others,
+        })
+        left -= COST_PATROL
 
     # 同一副本的多条合并（5 号和 6 号位都要拂晓 → 一次刷 2 次同一个本）
     merged = {}
