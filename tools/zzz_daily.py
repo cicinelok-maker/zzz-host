@@ -945,10 +945,26 @@ def main() -> int:
             # 用缺口计划选副本（不是写死拂晓行纪）
             dungeon = "机师与叛甲"
             times = 1
-            if gap_plan and gap_plan.get("farms"):
-                dungeon = gap_plan["farms"][0]["dungeon"]
-                times = max(1, gap_plan["farms"][0].get("times", 1))
-                print(f"    按缺口选：{dungeon} × {times}")
+            # **先看材料，再看盘**（2026-12-01，修「计划与执行脱节」）。
+            #
+            # 原来这里只读 `gap_plan["farms"]` —— 而那是**驱动盘**的清单。
+            # 材料缺口在 `gap_plan["materials"]` 里，**这段代码从来没看过它**。
+            #
+            # 于是真跑那一轮：计划排出「盘 60 + 技能 100 + 核心技 40」，
+            # 实际只刷了盘 —— **用户定的优先级（等级→武器→技能→核心技→盘）白定了。**
+            #
+            # 现在：**材料优先**（`plan()` 已经按优先级排好顺序了），
+            # 材料清单空了才轮到盘。
+            _chosen = None
+            if gap_plan and gap_plan.get("materials"):
+                _m0 = gap_plan["materials"][0]
+                _chosen = (_m0.get("kind"), int(_m0.get("times") or 1), "材料")
+            elif gap_plan and gap_plan.get("farms"):
+                _f0 = gap_plan["farms"][0]
+                _chosen = (_f0.get("dungeon"), int(_f0.get("times") or 1), "驱动盘")
+            if _chosen:
+                dungeon, times, _kind = _chosen
+                print(f"    按缺口选（{_kind}）：{dungeon} × {times}")
             # **按副本名路由参数** —— 原来一律 `--patrol`，
             # 只能刷区域巡防；芯片/认证章/高维数据/周本全都刷不了。
             # **传 --again**：额度已经在本函数上面查过了（`_already`），
