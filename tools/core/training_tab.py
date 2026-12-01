@@ -83,3 +83,67 @@ def still_need(ui) -> dict:
     """训练页 -> `{系统: 还差多少}`。只返回读到的。"""
     d = read(ui)
     return {k: max(0, v["需要"] - v["有"]) for k, v in d.items() if v.get("需要")}
+
+
+def path_of(agent: str) -> pathlib.Path:
+    return STATE / f"training_{agent}.json"
+
+
+def save(agent: str, data: dict) -> pathlib.Path:
+    """缓存训练页读到的 有/需要。"""
+    import json as _j
+    import time as _t
+    p = path_of(agent)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    from core import atomic as _aw
+    _aw.write_json(p, {
+        "_ts": _t.strftime("%Y-%m-%dT%H:%M:%S"),
+        "_source": "快捷手册·训练",
+        "系统": data or {},
+    })
+    return p
+
+
+def load(agent: str) -> dict:
+    """读缓存。没有返回 `{}`。"""
+    import json as _j
+    p = path_of(agent)
+    if not p.exists():
+        return {}
+    try:
+        return _j.loads(p.read_text(encoding="utf-8")).get("系统") or {}
+    except Exception:
+        return {}
+
+
+def age_hours(agent: str) -> float | None:
+    """"缓存多久之前。没有返回 None。"""
+    import json as _j
+    import time as _t
+    p = path_of(agent)
+    if not p.exists():
+        return None
+    try:
+        d = _j.loads(p.read_text(encoding="utf-8"))
+        t0 = _t.strptime(d.get("_ts") or "", "%Y-%m-%dT%H:%M:%S")
+        return (_t.time() - _t.mktime(t0)) / 3600.0
+    except Exception:
+        return None
+
+
+def cached_needs(agent: str) -> dict:
+    """缓存 -> `{系统: bool}`（True=缺）。
+
+    **只返回读到的系统**；没读到的不在字典里 —— 调用方据此区分
+    「不缺」和「不知道」。
+    """
+    d = load(agent)
+    out = {}
+    for k, v in d.items():
+        try:
+            need = int(v.get("需要") or 0) - int(v.get("有") or 0)
+        except Exception:
+            continue
+        if v.get("需要"):
+            out[k] = need > 0
+    return out

@@ -156,6 +156,41 @@ def detect_needs(agent: str) -> dict:
     need = {"skill": None, "core": None, "level": None,
             "_wengine": None, "detail": [], "_source": ""}
 
+    # ---- ⓪ 最优先：**训练页缓存**（2026-12-01，用户指出的数据源）----
+    #
+    # 训练页（`F2` -> 训练）直接给 `有 / 需要`，而且**有音擎那一项**
+    # —— 材料明细则没有。
+    #
+    # 成本对比：训练页约 8 秒，材料明细约 40 秒（要滚）。
+    #
+    # **只采信它读到的系统**；读不到的不在字典里，继续往下兜底 ——
+    # 「不知道」和「不缺」必须分开。
+    try:
+        from core import training_tab as _tt
+        _tc = _tt.cached_needs(agent)
+        if _tc:
+            _got = []
+            for _k, _field in (("level", "level"), ("skill", "skill"),
+                               ("core", "core")):
+                if _k in _tc:
+                    need[_field] = bool(_tc[_k])
+                    _got.append(_k)
+            if "wengine" in _tc:
+                need["_wengine"] = bool(_tc["wengine"])
+                _got.append("wengine")
+            _age = _tt.age_hours(agent)
+            _ago = f"{_age:.1f} 小时前" if _age is not None else "时间未知"
+            for _k in _got:
+                if need.get(_k) is True or (_k == "wengine"
+                                            and need.get("_wengine") is True):
+                    need["detail"].append(f"{_k}：训练页说还缺（{_ago}）")
+            need["_source"] = "训练页"          # 后面的数据源用 `+` 追加
+            # 四项都拿到了就不用再读明细
+            if len(_got) >= 3:
+                return need
+    except Exception:
+        pass
+
     # ---- ① 优先：真实明细 ----
     _unknown = ["level", "skill", "core", "wengine"]
     try:
@@ -191,7 +226,9 @@ def detect_needs(agent: str) -> dict:
                         f"{k}：还差 {v} 份，**还要刷 {_runs[k]} 次**")
                 else:
                     need["detail"].append(f"{k}：还差 {v} 份")
-            need["_source"] = "养成材料明细"
+            _prev_src = need.get("_source") or ""
+            need["_source"] = (_prev_src + " + 养成材料明细"
+                               if _prev_src else "养成材料明细")
             if not _unknown:
                 return need
             need["detail"].append(
@@ -263,7 +300,8 @@ def detect_needs(agent: str) -> dict:
         except Exception:
             pass
 
-    need["_source"] = _src
+    _prev = need.get("_source") or ""
+    need["_source"] = _prev or _src
     return need
 
 
