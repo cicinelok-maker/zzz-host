@@ -385,20 +385,30 @@ def select_agent(ui: Ui, m: Machine, name: str, verbose: bool = True) -> bool:
 
     这样：**能走网格就走网格**，走不通的（还没进过养成指南之类）仍能靠老路。
     """
-    # ---- ① 快路径：养成指南网格 ----
-    try:
-        from zzz_guide import open_guide as _og, select_agent as _gsa
-        if _og(ui) and _gsa(ui, name):
-            if verbose:
-                print(f"  ✔ 已切到「{name}」（养成指南网格）")
-            return True
-        if verbose:
-            print("  网格法没选中，退回逐头像扫描")
-    except Exception as _e:
-        if verbose:
-            print(f"  网格法不可用（{type(_e).__name__}），退回逐头像扫描")
+    # ============================================================
+    # **不要走养成指南那条快路**（2026-12-01 回退）
+    # ============================================================
+    #
+    # 我一度在这里先 `open_guide` + 网格选中，理由是它快（一次点中 vs 9 个偏移）。
+    #
+    # 真跑一轮立刻暴露：
+    #
+    #     ✔ 已切到「凯撒」（养成指南网格）
+    #     到不了技能页
+    #     技能页打开失败（重试 3 次）
+    #
+    # **因为养成指南是内置网页面板，技能页不在那儿。**
+    # 用养成指南「选中」之后，`zzz_skill` / `zzz_core` 面对的是一个网页 ——
+    # 它们要的是**代理人详情页**（基础/技能/装备三个标签）。
+    #
+    # 而 `_select_once` 走的是代理人列表/详情那一路，**落点是对的**。
+    #
+    # **速度换不来正确性。** 那条快路只对「本来就要读养成指南」的工具成立
+    # （比如 `zzz_guide_disc`），而那种工具直接调 `zzz_guide.select_agent` 就行，
+    # 不需要经过这里。
+    #
+    # ---- 老路 ----
 
-    # ---- ② 老路 ----
     if _select_once(ui, m, name, verbose):
         return True
     if verbose:
