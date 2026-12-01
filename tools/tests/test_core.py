@@ -13928,12 +13928,35 @@ class TestAgentPlanDoesNotLie(unittest.TestCase):
         return src, ast.parse(src)
 
     def test_avatar_click_is_verified(self):
-        src, _ = self._src()
-        i = src.find("inp.click(ax, ay")
-        self.assertGreater(i, 0, "找不到点头像那行")
-        after = src[i:i + 700]
-        self.assertIn("vs.find(agent", after,
-                      "点头像之后没有复核角色名 —— 点偏了会设错角色")
+        """点头像之后必须用 `vs.find(agent, ...)` 复核点中的是谁（BUG-003）。
+
+        ## 为什么不能只看固定窗口
+
+        第一版是「从 `inp.click(ax, ay` 往后切 N 个字符，看有没有 `vs.find(agent`」。
+        **而我 2026-12-01 在两者之间加了一段长注释**（说明验证区域为什么要改），
+        `vs.find(agent` 被挤出了窗口 —— **测试红了，但代码是对的。**
+
+        **窗口大小不该成为判据的一部分。** 现在：在 `set_target` 整个函数体里找。
+        """
+        import pathlib
+        import re
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "zzz_agent_plan.py").read_text(encoding="utf-8")
+
+        # 取 set_target 整个函数体
+        m = re.search(r"^def set_target\(.*?(?=^def )", src, re.S | re.M)
+        self.assertIsNotNone(m, "找不到 set_target()")
+        body = m.group(0)
+
+        self.assertIn("inp.click(ax, ay", body, "没找到点头像那一步")
+        self.assertIn(
+            "vs.find(agent", body,
+            "点头像之后没有复核角色名 —— 点偏了会设错角色")
+
+        # 而且复核要在点击**之后**
+        self.assertGreater(
+            body.find("vs.find(agent"), body.find("inp.click(ax, ay"),
+            "复核在点击之前 —— 那等于没验")
 
     def test_verify_failure_returns_nonzero(self):
         import ast
