@@ -355,38 +355,14 @@ def _select_once(ui: Ui, m: Machine, name: str, verbose: bool) -> bool:
     return False
 
 
-def shown_agent(vs) -> str:
-    """读**左下角那个名字牌**上的角色名 —— 「当前选中的是谁」最直接的信号。
-
-    ## 为什么需要（2026-12-01）
-
-    实测 `select_agent(凯撒)` 返回 True，**而屏幕上是丽娜**：
-
-        候选位置 12 个
-        找到「凯撒」@ (1429, 1014)
-        结果左下角：**丽娜**
-
-    逐头像扫描（`_select_once`）会 OCR「等级N」标签来定位头像，
-    **但「标签位置 -> 头像位置 -> 这个头像是谁」这条链任何一环偏了，
-    就会点到相邻的卡**，而它**没有任何「点完是不是切过去了」的验证**。
-
-    ## 这个函数读什么
-
-    截图实测：左下角名字牌在 `(150, 900)-(420, 990)`，
-    名字在 `(236, 941)`。
-
-    **和 `zzz_guide.current_agent()` 读的完全不是一处** ——
-    那个读养成指南顶部，这个读代理人列表左下角。
-    **两个独立信号，一致才可靠。**
-    """
+def _read_plate(vs) -> str:
+    """读一次左下角名字牌。**不做时间处理**（那是 `shown_agent` 的事）。"""
     try:
-        vs.frame(force=True)
         items = vs.items((150, 895, 430, 995))
     except Exception:
         return ""
     if not items:
         return ""
-    # 取最大的那个文本框（名字牌上一般就一行）
     items = sorted(items, key=lambda it: len((it.get("text") or "")),
                    reverse=True)
     try:
@@ -403,6 +379,54 @@ def shown_agent(vs) -> str:
         if t and len(t) <= 12:
             return t
     return ""
+
+
+def shown_agent(vs) -> str:
+    """读**左下角那个名字牌**上的角色名 —— 「当前选中的是谁」最直接的信号。
+
+    ## 为什么需要（2026-12-01）
+
+    实测 `select_agent(凯撒)` 返回 True，**而屏幕上是丽娜**。
+    逐头像扫描会 OCR「等级N」标签定位头像，**任何一环偏了就点到相邻的卡**，
+    而它**没有任何「点完是不是切过去了」的验证**。
+
+    ## 为什么要「等稳 + 连读两次」
+
+    代理人列表页点了角色之后：
+
+    · **大图（splash art）会渐变切换**
+    · **左下角名字牌跟着变，但慢半拍**
+
+    实测同一次调用里 `shown_agent` 读到 `'凯撒'`，
+    **紧接着的 OCR dump 却是 `'丽娜'`** —— 两次读数落在过渡窗口的两侧。
+
+    **所以：等画面停住，然后连读两次；不一致就返回空。**
+
+    **「不知道」比「猜一个」好** —— 下游看到空会走完整流程，
+    看到错值会把别人的数据当成自己的。
+    """
+    try:
+        from core import vision as _v
+        vs.wait_still(quiet=0.4, timeout=2.5)
+    except Exception:
+        pass
+    try:
+        vs.frame(force=True)
+    except Exception:
+        pass
+    a = _read_plate(vs)
+
+    try:
+        vs.wait_still(quiet=0.4, timeout=2.5)
+    except Exception:
+        pass
+    try:
+        vs.frame(force=True)
+    except Exception:
+        pass
+    b = _read_plate(vs)
+
+    return a if a == b else ""
 
 
 def select_agent(ui: Ui, m: Machine, name: str, verbose: bool = True) -> bool:
