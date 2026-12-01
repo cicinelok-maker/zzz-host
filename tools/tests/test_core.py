@@ -15472,9 +15472,26 @@ class TestFailureCaptureAndRotation(unittest.TestCase):
     """
 
     def test_fail_capture_never_raises(self):
-        """`capture()` 传一个坏对象也必须返回 None，不许抛。"""
+        """`capture()` 传一个坏对象也必须返回 None，不许抛。
+
+        ## **必须把输出重定向到临时目录**（2026-12-01 修的）
+
+        原来这条测试直接调 `capture(Bad(), ...)`，而 `FAIL_DIR` 指向**生产目录**
+        `state/failures/`。于是**每跑一次测试就往那儿扔一组垃圾**：
+
+            state/failures/<时间>_测试_不存在/{frame.txt, meta.json, ocr.txt}
+
+        实测已经堆了 **27 组**（`frame.txt` 只有 33 字节，
+        内容就是「截图失败：模拟截图失败」）。
+
+        **副作用**：`scripts/replay_check.py` 每次都要跳过这 27 组，
+        报「降级现场（没有 ocr.tsv），不可回放」—— **准确率那个数字被噪音稀释了。**
+
+        **现在**：临时目录 + `finally` 还原，跑多少次都不污染。
+        """
         import sys
         import pathlib
+        import tempfile
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         from core import fail_capture
 
@@ -15492,12 +15509,23 @@ class TestFailureCaptureAndRotation(unittest.TestCase):
         # 那不是 bug，是「部分成功」的正常表现。
         #
         # 真正要守的是：**调用点都在失败分支里，它不许再炸一次。**
+        orig = fail_capture.FAIL_DIR
+        tmp = pathlib.Path(tempfile.mkdtemp()) / "failures"
+        fail_capture.FAIL_DIR = tmp
         try:
-            r = fail_capture.capture(Bad(), "测试", "不存在")
-        except Exception as e:      # noqa: BLE001
-            self.fail(f"capture() 不许抛异常，实际抛了 {type(e).__name__}: {e}")
-        # 返回 Path 说明至少存下来一部分，那也行
-        self.assertTrue(r is None or hasattr(r, "exists"))
+            try:
+                r = fail_capture.capture(Bad(), "测试", "不存在")
+            except Exception as e:      # noqa: BLE001
+                self.fail(f"capture() 不许抛异常，实际抛了 {type(e).__name__}: {e}")
+            # 返回 Path 说明至少存下来一部分，那也行
+            self.assertTrue(r is None or hasattr(r, "exists"))
+        finally:
+            fail_capture.FAIL_DIR = orig
+
+        # **再断言一次「没污染生产目录」** —— 这是这条测试现在的第二职责
+        self.assertFalse(
+            (orig / "测试_不存在").exists(),
+            "测试把垃圾写进生产目录了 —— FAIL_DIR 没重定向成功")
 
     def test_rotate_never_raises(self):
         import sys
