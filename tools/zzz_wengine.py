@@ -78,7 +78,41 @@ def in_detail(vs: Vision) -> bool:
     return "音擎效果" in vs.text((0, 0, 1920, 1080))
 
 
+def is_equipped(vs: Vision) -> bool:
+    t = vs.text((1300, 960, 1920, 1080))
+    return "装备" not in t
+
+
 def open_detail(ui: Ui, m: Machine) -> bool:
+    """进音擎详情页。
+
+    ## 路径（文件头 L15 早就写着）
+
+        装备页 -> 点音擎圆盘中心 (1345,620) -> 音擎详情
+
+    ## 原来缺了第一步（2026-12-01 实测）
+
+    这个函数直接点 `W_ENGINE_CENTER = (1345, 620)` ——
+    **而 (1345,620) 只在「装备页」上才是音擎圆盘**。
+
+    从代理人列表页调它时，那个坐标是普通的背景 —— 点了没反应，
+    于是返回 False。真实症状：
+
+        select: True
+        shown: '凯撒'          <- 确实选中了
+        锚点: **代理人列表**    <- 停在选人页
+        open_detail: False
+
+    `m` 这个参数**一直是传进来的，但从来没被用过** ——
+    显然原意就是「需要导航时用状态机」。
+
+    ## 现在
+
+    ① 已经在详情页 -> 直接返回
+    ② 在强化面板 -> ESC 退出来再看
+    ③ **不在装备页就先 `m.go_to("装备页")`**
+    ④ 然后点音擎圆盘中心
+    """
     vs, inp = ui.vs, ui.inp
     if in_detail(vs):
         return True
@@ -87,7 +121,25 @@ def open_detail(ui: Ui, m: Machine) -> bool:
         vs.frame(force=True)
         if in_detail(vs):
             return True
+
+    # ---- **先到装备页**（这是原来缺的一步）----
     vs.frame(force=True)
+    _on_equip = False
+    try:
+        from core import anchors as _A
+        _on_equip = _A.describe(vs) == "装备页"
+    except Exception:
+        _on_equip = False
+    if not _on_equip:
+        try:
+            if not m.go_to("装备页"):
+                print("    ✘ 到不了装备页（音擎圆盘不在这页上）")
+                return False
+        except Exception as _e:
+            print(f"    ✘ 导航到装备页异常：{type(_e).__name__}: {_e}")
+            return False
+        vs.frame(force=True)
+
     inp.click(W_ENGINE_CENTER[0], W_ENGINE_CENTER[1], wait=2.2)
     vs.frame(force=True)
     return in_detail(vs)
