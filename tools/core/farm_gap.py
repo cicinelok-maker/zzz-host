@@ -329,11 +329,30 @@ def plan(agent: str, slots: list[dict], battery: int,
     if _ok and need_core:
         _take("专业挑战室·空域戒戍者", COST_CHALLENGE, "核心技材料不足")
 
-    # ⑤ **驱动盘 —— 最后，用剩下的**
+    # ⑤ **驱动盘 —— 只有在「基础都打好了」才刷**（2026-12-01，用户明确）
     #
-    # 用户原话：「驱动盘都是慢慢刷得慢慢养的，把前面的基础打好才去搞驱动盘」。
-    # 所以**不设比例上限** —— 它天然拿不到多少，因为前面四段先分走了。
-    for g in gaps:
+    # 用户原话：
+    #
+    #   「还有驱动盘如果前面那些基础没打好就先别刷」
+    #
+    # 所以不是「盘用剩下的电量」—— 是**一块都不刷**。
+    #
+    # 「基础打好了」的定义：等级 / 音擎 / 技能 / 核心技 **四项都不缺**。
+    # 只要还有任何一项缺，这一轮就**不碰驱动盘**。
+    #
+    # ## 为什么要这么硬
+    #
+    # 真跑那一轮：计划排出「盘 60 + 技能 100 + 核心技 40」，
+    # 而基础的缺口是 **99 + 342**，一天根本填不完。
+    # 这时候还去刷盘，**等于把本来能补基础的电量花在随机词条上**。
+    _basics_ok = not (need_level or need_wengine or need_skill or need_core)
+    if not _basics_ok:
+        _starved.append({
+            "kind": "驱动盘（本轮不刷）",
+            "need": 0,
+            "why": "基础还没打好 —— 等级/音擎/技能/核心技还有缺口",
+        })
+    for g in (gaps if _basics_ok else []):
         if left < COST_PATROL:
             break
         set_name = g["set"]

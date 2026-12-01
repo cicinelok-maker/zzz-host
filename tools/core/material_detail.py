@@ -97,24 +97,59 @@ def age_hours(agent: str) -> float | None:
         return None
 
 
+def _norm_name(name: str) -> str:
+    """材料名归一。
+
+    OCR 会把前一个字的碎片粘上来（实测：`田捍卫者认证章`、`回猩红引擎`），
+    也会带书名号。**不归一的话同一材料会被当成两种，去重失效。**
+    """
+    key = (name or "").strip().strip("「」")
+    for prefix in ("田", "回"):
+        if key.startswith(prefix) and len(key) > 3:
+            key = key[len(prefix):]
+    return key
+
+
 def still_need(agent: str) -> dict:
-    """把明细汇总成「每个分节还差多少」。
+    """把明细汇总成「每个分节还差多少」。返回 `{分节名: 总缺口}`。
 
-    返回 `{分节名: 总缺口}`；`{}` 表示没有缓存或读不到。
+    **`{}` 表示没有缓存或读不到 —— 不等于「都够了」。**
 
-    **注意：`总缺口 == 0` 才是「这个分节材料够了」。**
-    空字典**不等于**够了 —— 那是「不知道」，调用方必须区分。
+    ## 跨节去重（2026-12-01，用户问「缺口有这么多吗」才查出来的）
+
+    同一个材料会在**多个分节里各出现一次**。实测凯撒：
+
+    ```
+    代理人升级&晋升:  捍卫者认证章 仍需 28 / 资深调查员记录 仍需 71
+    代理人技能升级:  ... 田捍卫者认证章 仍需 28 / 资深调查员记录 仍需 71
+    ```
+
+    **后两项和前两节完全重复** —— 游戏在「技能升级」那节里把整份计划又列了一遍。
+
+    我按节累加，于是 `99 + 342 = 441`，**虚高**。
+    去重后是 `99 + 243 = 342`。
+
+    **现在：按材料名去重，只把它计入「第一次出现的那一节」。**
     """
     d = load(agent)
-    out = {}
+    out: dict[str, int] = {}
+    counted: set[str] = set()
+
     for sec in (d.get("分节") or []):
         name = sec.get("节") or ""
         total = 0
         for m in (sec.get("材料") or []):
             try:
-                total += max(0, int(m.get("仍需") or 0))
+                need = max(0, int(m.get("仍需") or 0))
             except Exception:
                 continue
+            if not need:
+                continue
+            key = _norm_name(str(m.get("材料") or ""))
+            if not key or key in counted:
+                continue          # 别的分节已经算过这一种
+            counted.add(key)
+            total += need
         if name:
             out[name] = total
     return out
