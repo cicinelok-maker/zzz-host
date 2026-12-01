@@ -40,9 +40,9 @@ $DirTargets = @(
 # 文件级目标（只在仓库根匹配）
 $FileTargets = @(
     "roster.json", "roster.json.bak-*", "roster.demo.json", "roster.imported.json",
-    "zzz_host.py",   # 旧引擎 52.7KB，含 E:\OneDragon 硬编码
-    "od_bridge.py",  # 旧桥 28.4KB，含 E:\OneDragon 硬编码
-    "graduate.py",   # 旧插件联动 17.8KB，含 E:\OneDragon 硬编码
+    "zzz_host.py",   # 旧引擎 52.7KB，含 OneDragon 根目录 硬编码
+    "od_bridge.py",  # 旧桥 28.4KB，含 OneDragon 根目录 硬编码
+    "graduate.py",   # 旧插件联动 17.8KB，含 OneDragon 根目录 硬编码
     "status.py"
 )
 
