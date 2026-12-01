@@ -281,9 +281,14 @@ def path_of(agent: str) -> pathlib.Path:
     return STATE / f"training_{agent}.json"
 
 
-def save(agent: str, data: dict) -> pathlib.Path:
-    """缓存训练页读到的 有/需要。"""
-    import json as _j
+def save(agent: str, data: dict, shown_name: str = "") -> pathlib.Path:
+    """缓存训练页读到的 有/需要/驱动盘。
+
+    **`shown_name` 是屏幕上读到的角色名**（可能带全名，如 `凯撒 · 金`）。
+    存它是为了下次读缓存时核对「这份数据到底是给谁的」——
+    用户 2026-12-01 追问过两次「你怎么确定是凯撒」，
+    **没有这一项就只能靠「数字变了」倒推。**
+    """
     import time as _t
     p = path_of(agent)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -291,21 +296,37 @@ def save(agent: str, data: dict) -> pathlib.Path:
     _aw.write_json(p, {
         "_ts": _t.strftime("%Y-%m-%dT%H:%M:%S"),
         "_source": "快捷手册·训练",
-        "系统": data or {},
+        "_角色": shown_name or "",
+        "_查询": agent,
+        "系统": (data or {}).get("系统") or {},
+        "驱动盘": (data or {}).get("驱动盘") or [],
     })
     return p
-
-
 def load(agent: str) -> dict:
-    """读缓存。没有返回 `{}`。"""
+    """读缓存，返回 `{"系统": {...}, "驱动盘": [...], "角色": str}`。
+
+    **角色名对不上就返回空** —— 说明这份缓存是给别人的。
+
+    什么时候会这样：用「凯撒」跑完之后，用户手动在游戏里把特训目标换成了别人。
+    缓存还在，但已经不对了。**宁可返回空（下游会兜底），
+    也不要把别人的数据当自己的。**
+    """
     import json as _j
     p = path_of(agent)
     if not p.exists():
         return {}
     try:
-        return _j.loads(p.read_text(encoding="utf-8")).get("系统") or {}
+        d = _j.loads(p.read_text(encoding="utf-8"))
     except Exception:
         return {}
+    shown = str(d.get("_角色") or "")
+    if shown and agent not in shown:
+        return {}
+    return {
+        "系统": d.get("系统") or {},
+        "驱动盘": d.get("驱动盘") or [],
+        "角色": shown,
+    }
 
 
 def age_hours(agent: str) -> float | None:
@@ -329,7 +350,7 @@ def cached_needs(agent: str) -> dict:
     **只返回读到的系统**；没读到的不在字典里 —— 调用方据此区分
     「不缺」和「不知道」。
     """
-    d = load(agent)
+    d = (load(agent) or {}).get("系统") or {}
     out = {}
     for k, v in d.items():
         try:
@@ -339,3 +360,12 @@ def cached_needs(agent: str) -> dict:
         if v.get("需要"):
             out[k] = need > 0
     return out
+
+
+def disc_dungeons(agent: str) -> list:
+    """缓存里「该刷哪两个驱动盘副本」。返回 `[{"副本": 名, "电": int}]`。
+
+    **这是游戏自己给的建议**（训练页「驱动盘」那一节）——
+    比我们查 `disc_meta.json` 的套装、再查套装在哪个本要直接。
+    """
+    return list((load(agent) or {}).get("驱动盘") or [])
