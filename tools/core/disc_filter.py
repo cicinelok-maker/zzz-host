@@ -108,25 +108,56 @@ def pick_state(ui, name: str) -> bool:
     return True
 
 
+#: 套装网格里「网格本体」的落点 —— **必须在卡片之间，不能在右边缘**
+#:
+#: 实测（2026-12-01）：卡片在 x ≈ 900/1060/1227/1390（间距 160），
+#: 所以我先试的 `(1600,520)` **在最后一张卡右边、属于网格外沿** ——
+#: 滚一下有效果是巧合；再试 `(1000,650)` **正落在卡片上**，滚不动。
+#: **`(985,575)`（行间+列间）才稳。**
+SET_GRID_SPOT = [985, 575]
+
+#: 套装网格的可见区域
+SET_GRID_BOX = (550, 420, 1550, 870)
+
+
+def _set_names(ui) -> list:
+    vs = ui.vs
+    vs.frame(force=True)
+    out = []
+    for it in vs.items(SET_GRID_BOX):
+        t = (it.get("text") or "").strip()
+        if t and 2 <= len(t) <= 10 and all("\u4e00" <= c <= "\u9fff" for c in t):
+            out.append(t)
+    return out
+
+
 def pick_set(ui, set_name: str) -> bool:
-    """按套装筛。**三步：找到 -> 点 -> 点「确认筛选」。**
+    """按套装筛。**三步：慢滚找 -> 点 -> 点「确认筛选」。**
 
-    ## 实测结构（2026-12-01）
+    ## 为什么要滚（2026-12-01 用户指出两次）
 
-    点「点击选择」之后进的是 `套装网格`：
+    套装不是一屏能放下的。实测 **「原始朋克」在第 5 次滚动后才出现**：
 
-        套装筛选
-          [选择] 14
-          荆棘玫瑰   戴羽之誓   拂晓行纪
-          囚徒手记   雪兔梦游仙境  流光咏叹   沧浪行歌
-          月光骑士颂  拂晓生花    山大王     云岿如我
-          [展开]                    <- **还有更多藏在展开里**
-          [重置]  [确认筛选]         <- **不点确认不选生效**
+        滚4次: … 月光骑士颂 拂晓生花 山大王 云省如我
+                   法厄同之歌 如影相随 折枝剑歌 静听嘉音
+        滚5次: … 混沛爵士 **原始朋克** 啄太鸟由音 河豚电音
+
+    **不滚就以为「没有这个套装」—— 那是错的。**
+
+    ## 落点为什么必须精确
+
+    网格里的卡片在 x ≈ 900~1390，**间距 160**。
+    试过两个错的落点：
+
+        (1600, 520)  在最后一张卡右边 —— **网格外沿**，滚一下有效果是巧合
+        (1000, 650)  正落在卡片上 —— **滚不动**
+
+    **`(985, 575)` 是行间 + 列间的空档，才稳。**
 
     ## 返回
 
-    `True` = 选中并确认了。`False` = 网格里没有这个套装（**不是「点失败」**，
-    调用方要区分「没有这套装」和「点错了」）。
+    `True` = 选中并确认了。
+    `False` = 滚到底也没这个套装（**可能你真的没拥有它** —— 那是对的）。
     """
     vs, inp = ui.vs, ui.inp
 
@@ -138,16 +169,23 @@ def pick_set(ui, set_name: str) -> bool:
     if vs.find("套装筛选", (0, 0, 1920, 400)) is None:
         return False
 
-    # ---- ② 找套装名（找不到就展开一次再找）----
-    hit = vs.find(set_name, (0, 150, 1600, 1000))
-    if not hit:
-        for it in vs.items((1400, 700, 1800, 1000)):
-            if "展开" in (it.get("text") or ""):
-                inp.click(int(it.get("cx") or 0), int(it.get("cy") or 0),
-                          wait=1.8)
-                vs.frame(force=True)
-                break
-        hit = vs.find(set_name, (0, 150, 1600, 1000))
+    # ---- ② 慢滚着找 ----
+    inp.move(SET_GRID_SPOT[0], SET_GRID_SPOT[1])
+    time.sleep(0.3)
+    hit = None
+    last = None
+    for _ in range(12):
+        vs.frame(force=True)
+        hit = vs.find(set_name, SET_GRID_BOX)
+        if hit:
+            break
+        sig = "|".join(_set_names(ui))
+        if sig == last:
+            break                    # 到底了
+        last = sig
+        inp.wheel(-1, wait=1.5)      # **一次一格，慢**
+        time.sleep(0.4)
+
     if not hit:
         return False
 
