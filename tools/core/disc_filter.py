@@ -215,3 +215,173 @@ def find_card(ui, predicate) -> dict:
         inp.wheel(-step, wait=wait)
         time.sleep(0.2)
     return {"found": False, "screen": -1, "items": []}
+
+# ---------------------------------------------------------------------------
+# 逐张读详情并打分
+# ---------------------------------------------------------------------------
+
+#: 主属性 / 副属性可能出现的词条名（读详情时用来把「词条名 + 值」配对）
+_AFFIX_WORDS = (
+    "生命值", "攻击力", "防御力", "暴击率", "暴击伤害", "穿透率", "穿透值",
+    "属性伤害", "异常精通", "异常掌控", "冲击力", "能量自动回复",
+    "物理伤害", "火属性伤害", "冰属性伤害", "电属性伤害", "以太伤害",
+)
+
+
+def card_positions(ui) -> list:
+    """当前一屏里所有卡片的**可点坐标**。
+
+    从「等级N」标签反推：卡片本体在标签上方约 60px。
+    """
+    vs = ui.vs
+    vs.frame(force=True)
+    out = []
+    for it in vs.items((30, 100, 560, 1050)):
+        t = (it.get("text") or "").strip()
+        if not t.startswith("等级"):
+            continue
+        x = int(it.get("cx") or 0)
+        y = int(it.get("cy") or 0)
+        out.append({"点": [x, max(0, y - 60)], "等级": t})
+    out.sort(key=lambda d: (d["点"][1], d["点"][0]))
+    return out
+
+
+def read_detail(ui) -> dict:
+    """读中间详情区那块盘（**当前被点开的那块**）。
+
+    返回 `{"名": str, "位号": int|None, "等级": str, "套装": str, "主": [名, 值], "副": [名, 值]...}`
+    """
+    vs = ui.vs
+    vs.frame(force=True)
+    rows = []
+    for it in vs.items((600, 100, 1290, 1000)):
+        t = (it.get("text") or "").strip()
+        if t:
+            rows.append((int(it.get("cy") or 0), int(it.get("cx") or 0), t))
+    rows.sort()
+
+    out = {"名": "", "位号": None, "等级": "", "套装": "", "主": [], "副": []}
+    section = ""
+    for y, _x, t in rows:
+        if t == "主属性":
+            section = "主"
+            continue
+        if t == "副属性":
+            section = "副"
+            continue
+        if t == "套装效果":
+            section = "套装"
+            continue
+        if not out["名"] and "[" in t and "]" in t:
+            m = re.match(r"^(.+?)\[(\d)\]$", t)
+            if m:
+                out["名"] = m.group(1)
+                out["位号"] = int(m.group(2))
+                continue
+        if t.startswith("等级") and not out["等级"]:
+            out["等级"] = t
+            continue
+        if section == "套装":
+            if not out["套装"]:
+                out["套装"] = t
+            continue
+        # 主/副：词条名单独一个元素，值是同一行的另一个元素
+        if section in ("主", "副"):
+            if any(w in t for w in _AFFIX_WORDS) and len(t) <= 8:
+                val = ""
+                for y2, x2, t2 in rows:
+                    if abs(y2 - y) <= 12 and x2 > 800 and t2 != t:
+                        val = t2
+                        break
+                out[section].append([t, val])
+    return out
+
+
+def score_card(detail: dict, agent: str) -> dict:
+    """用仓库已有的判盘逻辑给这块盘打分。
+
+    **不重写算分** —— 主词条走 `disc_main.verdict`，副词条走 `disc_initial.judge_disc`。
+    """
+    try:
+        from core import disc_main as DM
+        from core import disc_initial as DI
+        from core import agent_cfg
+    except Exception as e:
+        return {"错误": f"{type(e).__name__}: {e}"}
+
+    # **不能静默降级**（2026-12-01 修的）。
+    #
+    # 第一版写的是 `want = agent_cfg.disc_want(agent)` —— 而那个函数不存在，
+    # `getattr` 拿不到就走 `except: pass`，`want` 变成空字典。
+    # 后果：good/half 都是空集合 -> **所有副词条都不算有效 -> 每块盘都得 0 分**。
+    # **而程序不会报错，只会给我一堆 0 分的候选。**
+    #
+    # 这就是本仓最贵的那个病：**降级不报错**。
+    #
+    # 正确做法：用真实存在的 `cfg_of`，拿不到关键字段就**明确报错**，
+    # 让调用方知道「这块盘我没法判」，而不是给一个假的 0 分。
+    try:
+        want = agent_cfg.cfg_of(agent) or {}
+    except Exception as e:
+        return {"错误": f"读不到「{agent}」的角色配置：{type(e).__name__}: {e}"}
+
+    if not want.get("有效副词条"):
+        return {"错误": f"「{agent}」的配置里没有「有效副词条」—— "
+                        f"这块盘判不了，不是 0 分"}
+
+    # **主词条判定的 `want` 形状**（2026-12-01 实测踩出来的）。
+    #
+    # `disc_main.expand_want(slot, want)` 里是 `want.get(str(slot))` ——
+    # 所以它要的是**扁平的** `{"4": ["暴击率"], "5": [...], "6": [...]}`。
+    #
+    # 我第一版包了一层 `{"主词条": {...}}`，于是 `want.get("4")` 永远是 None
+    # -> `wants` 空 -> **所有主词条都判 bad**。
+    #
+    # 实测对比（凯撒，元素=物理）：
+    #     暴击率        slot4 -> bad   <- 错！
+    #     物理伤害加成   slot5 -> good
+    #     冲击力        slot6 -> bad   <- 错！
+    # 而凯撒的配置明明是 {'4': ['暴击率'], '5': ['物理伤害加成'], '6': ['冲击力']}
+    # —— **配置对、传参错**，所以三项里两项判错。
+    _want_for_main = want.get("主词条") or {}
+
+    main_name = (detail.get("主") or [[""]])[0][0]
+    slot = detail.get("位号") or 0
+    try:
+        main_lv, main_note = DM.verdict(
+            main_name, slot, _want_for_main,
+            element=(want.get("属性") or ""))
+    except Exception:
+        main_lv, main_note = "unknown", "判不了"
+
+    subs = [d[0] for d in (detail.get("副") or [])]
+    good = set(want.get("有效副词条") or [])
+    half = set(want.get("次选副词条") or [])
+    try:
+        sub = DI.judge_disc(subs, good, half,
+                            main_ok=(main_lv in ("good", "weak")))
+    except Exception as e:
+        sub = {"错误": f"{type(e).__name__}: {e}"}
+
+    return {
+        "名": detail.get("名"), "位号": slot, "等级": detail.get("等级"),
+        "套装": detail.get("套装"),
+        "主": [main_name, main_lv, main_note],
+        "副": subs, "副判": sub,
+    }
+
+
+def score_visible(ui, agent: str, limit: int = 20) -> list:
+    """把当前一屏的卡逐张点开、读详情、打分。
+
+    **慢** —— 每张一次点击 + 一次 OCR，约 2.5 秒。20 张要 50 秒。
+
+    所以：**先筛选，把张数压到 ≤ 10 再来调这个。**
+    """
+    out = []
+    for c in card_positions(ui)[:limit]:
+        ui.inp.click(c["点"][0], c["点"][1], wait=1.6)
+        d = read_detail(ui)
+        out.append(score_card(d, agent))
+    return out
