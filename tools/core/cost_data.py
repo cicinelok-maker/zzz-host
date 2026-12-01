@@ -29,7 +29,7 @@
    而不是让它继续躺在两个文件里没人发现
 
 真正要把 74 改成 66、以及档位怎么分，要作者按游戏实测定 ——
-见 BLOCKED.md 的 E2 条目。
+见 docs/archive/BLOCKED.md 的 E2 条目。
 """
 from __future__ import annotations
 

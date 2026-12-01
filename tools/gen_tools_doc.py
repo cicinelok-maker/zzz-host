@@ -253,7 +253,7 @@ def main() -> int:
     out.append("")
     legacy = sorted(TOOLS.glob("_legacy/*.py"))
     out.append(f"共 {len(legacy)} 个历史文件，不参与运行。需要查旧实现时可以看，")
-    out.append("但**不要再 import**。详见 `DISC_CHAIN.md` 的「历史遗留」表。")
+    out.append("但**不要再 import**。详见 `docs/archive/DISC_CHAIN.md` 的「历史遗留」表。")
     out.append("")
 
     OUT.write_text("\n".join(out), encoding="utf-8")

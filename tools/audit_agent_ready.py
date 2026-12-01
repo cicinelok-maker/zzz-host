@@ -238,7 +238,7 @@ print()
 print("=" * 78)
 print("⑤ 给人看的文档有多大（agent 读不读得动）")
 print("=" * 78)
-for name in ["README.md", "INSTALL.md", "TOOLS.md", "MAINTENANCE.md"]:
+for name in ["docs/archive/README.md", "INSTALL.md", "TOOLS.md", "MAINTENANCE.md"]:
     p = BASE / name
     if p.exists():
         n = len(p.read_text(encoding="utf-8", errors="replace").splitlines())

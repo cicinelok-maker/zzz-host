@@ -209,7 +209,7 @@ print()
 print("=" * 74)
 print("④ 关键文件是否齐全")
 print("=" * 74)
-KEY = ["README.md", "INSTALL.md", "AGENTS.md", "LICENSE", "requirements.txt",
+KEY = ["docs/archive/README.md", "INSTALL.md", "AGENTS.md", "LICENSE", "requirements.txt",
        "tools.json", "paths.example.json", "daily.ps1",
        "tools/check_config.py", "tools/zzz_who.py", "tools/zzz_daily.py",
        "tools/disc_meta.json", "tools/run_tests.py",

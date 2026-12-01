@@ -266,7 +266,7 @@ def main() -> int:
         (r'"nickname"\s*:\s*"(?![A-Z_]{4,})[^"]{2,}"', "真昵称"),
         # **GitHub owner 名 + 飞书 app_id**（2026-11-29，CI 抓到的真泄漏）。
         #
-        # 实测：我自己写的 `AUDIT-STATUS.md` 里有一句
+        # 实测：我自己写的 `docs/archive/AUDIT-docs/archive/STATUS.md` 里有一句
         # `/repos/<真名>/zzz-host/actions/runs`，被 CI 的
         # 「确认没有个人数据」拦下了 —— 而**本地 audit_ship 没抓到**：
         # 原来这 5 条模式里根本没有这两类。**本地比 CI 松，等于本地白跑。**

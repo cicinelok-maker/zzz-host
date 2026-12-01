@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> 给「接进去就要跑」的 AI agent 看的。人类请看 [README.md](README.md)。
+> 给「接进去就要跑」的 AI agent 看的。人类请看 [docs/archive/README.md](docs/archive/README.md)。
 > 机器可读清单：[tools.json](tools.json)
 
 ---
@@ -732,6 +732,27 @@ python tools/gen_manifest.py           # 重新生成 tools.json
 ```
 
 **全绿才算改完。**
+
+> ⚠ **在沙箱/受限环境里，`run_tests` 和 `audit_ship` 会假红。**
+> 实测：`tempfile.mkdtemp()` 建的是 `0o700` 目录，被文件沙箱拒绝写入，
+> 于是 32 个用例报 `PermissionError`、`audit_ship` 直接崩在 `mkdir`。
+> **这时候要看的是「红的种类」，不是「红的数量」** —— 全是 `EACCES` 就换到普通终端复跑一次。
+
+### 改了锚点 / `describe()` → **先跑回放，不用开游戏**
+
+```bash
+python scripts/replay_check.py            # state/failures 里的真实画面 vs anchors.describe()
+python scripts/replay_check.py -v         # 对不上时列出「差在哪几个词」
+python scripts/replay_check.py --self-test # 变异自检：故意弄坏一个锚点，看它会不会红
+```
+
+**为什么有这个**：改一个锚点以前必须开游戏走到那一页才知道对不对（一次 10~20 分钟）。
+`fail_capture` 每次失败都存了 `frame.png` + `ocr.tsv` + `meta.json`，
+而 `ocr.tsv` 里是**当时真实的 OCR 框**，`meta.json` 里是**当时的 `describe()` 结论** ——
+两者对拍就是一次离线回归。实现见 `tools/core/replay.py`。
+
+**它不能替你验什么**：像素相关的一律不行（指纹 / 模板 / 颜色 / 点击落点）。
+`--self-test` 红了才说明这个检查有牙；数字一点不变就是摆设。
 
 ### 改了行为 → **必须同步改测试**
 

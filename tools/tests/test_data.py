@@ -32,7 +32,7 @@ class TestEverySetIsCovered(unittest.TestCase):
 
     ## 这条是「用户指出来的」
 
-    我在 `KNOWN-GAPS.md` 里写过一句：
+    我在 `docs/archive/KNOWN-GAPS.md` 里写过一句：
 
     > 「只有 `山大王` 两个字段都没有 —— 它才是「这个套装从来没被任何角色需要」」
 
@@ -121,7 +121,7 @@ class TestEveryChallengeBossHasAMaterial(unittest.TestCase):
     审计 BUG-045 说「16 个高维数据只覆盖 6 个」。我一开始只补到 9 条，
     剩下 7 个查不到 —— 那 7 个 boss 就在这个账号的名单里，却一条材料都没有。
 
-    后来靠多源交叉补齐到 12/12（见 `KNOWN-GAPS.md`）。
+    后来靠多源交叉补齐到 12/12（见 `docs/archive/KNOWN-GAPS.md`）。
     这条钉住「名单里的 boss 不许没材料」—— 以后游戏加了新 boss，
     `--list` 能读到它，这条就会红，提醒去补材料名。
 

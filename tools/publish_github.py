@@ -84,13 +84,13 @@ IGN_FILES = [
     "tools/capture_fp_we.py",
     # 历史残留（已被 tools/ 取代）
     "graduate.py", "od_bridge.py", "zzz_host.py",
-    "DELIVERY.md", "HANDOFF-vision.md", "ONEDRAGON.md",
-    "DISC_CHAIN.md", "TASKS.md",
+    "docs/archive/DELIVERY.md", "docs/archive/HANDOFF-vision.md", "docs/archive/ONEDRAGON.md",
+    "docs/archive/DISC_CHAIN.md", "TASKS.md",
     # 开发日志（5000+ 行的教训总结）—— 给维护者看，不该塞进用户的 zip 里
     "MAINTENANCE.md",
     # **交接文档里写满了本机绝对路径**（C:\Users\<名>\...）——  见 RT-16。
     # 它是给「下一个接手的会话」看的，不是给最终用户的。
-    "HANDOFF.md",
+    "docs/archive/HANDOFF.md",
 ]
 
 # **归档的历史文档不进发布集**（2026-11-30）。

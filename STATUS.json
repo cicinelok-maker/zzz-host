@@ -1,0 +1,185 @@
+{
+  "_schema": 1,
+  "_说明": "唯一状态账本。**每条都要有可复查的证据。** 文档里的说法以这里为准，这里以证据为准。",
+  "_规则": [
+    "状态只能是 open / done / needs-machine / needs-decision / wontfix / known-env 之一",
+    "done 必须有证据，且证据能被人一条命令复现（命令 / 文件:行号 / 日志路径）",
+    "needs-machine = 必须开着游戏才能验；needs-decision = 要人来拍板",
+    "known-env = 在本机/沙箱环境下必然出现、不是代码缺陷",
+    "不许写「已修复」而没有证据——那正是这个仓过去四套账打架的原因"
+  ],
+  "_维护": "python scripts/status.py check  （校验）  /  python scripts/status.py set ID 状态 --证据 \"...\"",
+  "items": [
+    {
+      "id": "B1-REPLAY",
+      "块": "B1",
+      "标题": "回放设施：把 state/failures 的现场变成可离线对拍的帧",
+      "状态": "done",
+      "证据": "python scripts/replay_check.py → 有基准 23 组、对上 23、准确率 100%；python scripts/replay_check.py --self-test → 弄坏「驱动盘定制」后掉 7 组（检查有牙）",
+      "核实时间": "2026-12-01T23:22",
+      "备注": "新增 tools/core/replay.py（ReplayVision）+ scripts/replay_check.py。只回放文字锚点；指纹/模板/点击仍要真机。"
+    },
+    {
+      "id": "B7-HOUSEKEEP",
+      "块": "B7",
+      "标题": "历史残留清理（可逆：移进 _archive/）",
+      "状态": "done",
+      "证据": "_archive/20261201_231402/_manifest.csv（1080 个文件 / 282.5 MB）；移完 python tools/smoke_test.py 仍 exit 0",
+      "核实时间": "2026-12-01T23:14",
+      "备注": "刻意没动：od_test/templates、tools/_legacy、state/、od_test/*.png、65 个一次性脚本与 zip。"
+    },
+    {
+      "id": "B7-TOOLSDOC",
+      "块": "B7",
+      "标题": "TOOLS.md 已过期（行数全部偏小、core 少 7 个模块）",
+      "状态": "done",
+      "证据": "python tools/gen_tools_doc.py → 「工具 73 个 + core 55 个」；git diff TOOLS.md 显示 zzz_daily 951→1288、pick_agent 622→786 等",
+      "核实时间": "2026-12-01T23:21",
+      "备注": "TOOLS.md 是生成物，之前没人重跑，于是它的行数和模块数都停在旧版本。"
+    },
+    {
+      "id": "WIP-DISCFILTER",
+      "块": "B4",
+      "标题": "tools/core/disc_filter.py 有 +60/-22 未提交改动（套装网格慢滚）",
+      "状态": "needs-machine",
+      "证据": "git status --short 显示 M tools/core/disc_filter.py；python -m py_compile 通过；state/failures/20261201_230102_套装网格_间隙落点_凯撒 是同一时刻的真机现场",
+      "核实时间": "2026-12-01T23:10",
+      "备注": "不能只在离线判它对不对：SET_GRID_SPOT=[985,575] 这类落点必须真机。先决定落地还是丢弃，否则谁动这个文件都撞车。"
+    },
+    {
+      "id": "BUG-DISCFILTER-TRUE",
+      "块": "B4",
+      "标题": "set_match_count() 点完不回读就 return True（假成功复辟）",
+      "状态": "open",
+      "证据": "tools/core/disc_filter.py:565 def set_match_count；函数体无任何回读；commit 3bd1ec3 标题自认「符合数量」还没生效",
+      "核实时间": "2026-12-01T23:08",
+      "备注": "修法：点完读「共 N 张」与点击前比较，没变返 False。"
+    },
+    {
+      "id": "P0-TEMPLATES",
+      "块": "B7",
+      "标题": "发布版缺 od_test/templates —— 模板匹配会静默失效",
+      "状态": "open",
+      "证据": "tools/core/vision.py:52 TEMPLATE_DIR=od_test/templates；:397 文件不存在就 return None（不报错）；.gitignore:14 排除 od_test/；tools/audit_release.py:253 把它列为「开发期临时产物」",
+      "核实时间": "2026-12-01T23:05",
+      "备注": "10 个模板图 + manifest.json 是真依赖。要么搬进 tools/ 并纳入发布集，要么找不到时明确报错。"
+    },
+    {
+      "id": "CORE-FARMPLAN-IMPORT",
+      "块": "B2",
+      "标题": "core/farm_gap.py 反向 import 一个自称「已归档」的 CLI 脚本",
+      "状态": "open",
+      "证据": "tools/core/farm_gap.py:75 from zzz_farm_plan import PATROL_BY_SET；tools/zzz_farm_plan.py:1 写着【已归档 2026-11-26】",
+      "核实时间": "2026-12-01T22:58",
+      "备注": "删它之前必须先把这 张表 搬进 core，否则断链。"
+    },
+    {
+      "id": "EFF-SEVEN-IMPLS",
+      "块": "B2",
+      "标题": "「有效词条」算法有 7 份实现（含两个同名 mesh）",
+      "状态": "open",
+      "证据": "disc_cfg.py:195 effective / disc_stats.py:191 is_effective / disc_initial.py:169 count_hits / zzz_disc_train.py:142 evaluate / zzz_plan.py:64 eff_of / zzz_disc_cycle.py:80 mesh / run_dismantle.py:39 mesh",
+      "核实时间": "2026-12-01T23:00",
+      "备注": "B2 的第一件事。合并后要用 replay/discs_v2 打分不变来证明等价。"
+    },
+    {
+      "id": "LAUNCH-PATH-DUP",
+      "块": "B3",
+      "标题": "游戏安装路径候选表有两份（zzz_launch 与 core/paths）",
+      "状态": "open",
+      "证据": "tools/zzz_launch.py:53-57 与 tools/core/paths.py:50-60 各自维护一份候选列表",
+      "核实时间": "2026-12-01T23:07",
+      "备注": "换安装位置时两处会漂；统一走 core.paths。"
+    },
+    {
+      "id": "HARDCODE-AGENT",
+      "块": "B2",
+      "标题": "ANY_ELEMENT_AGENTS 在代码里写死角色名，违反 AGENTS.md 的硬规矩",
+      "状态": "open",
+      "证据": "tools/core/game_cfg.py:168 ANY_ELEMENT_AGENTS = {\"蕾米埃尔\"}；规矩在 AGENTS.md:99「代码里不许写死角色名」",
+      "核实时间": "2026-12-01T23:07",
+      "备注": "同时和 disc_meta 里「蕾米埃尔 属性=流明」语义冲突（固定属性 vs 属性流变）。"
+    },
+    {
+      "id": "REGISTRY-FIVE",
+      "块": "B7",
+      "标题": "工具注册表有 5 处各自维护一份",
+      "状态": "open",
+      "证据": "cleanup_tools.py / gen_tools_doc.py / gen_manifest.py / audit_all.py:124 / smoke_test.py:196",
+      "核实时间": "2026-12-01T23:02",
+      "备注": "加一个工具有 5 个地方要改——这就是我把 replay_check 放进 scripts/ 的原因。"
+    },
+    {
+      "id": "TESTS-TOUCH-STATE",
+      "块": "B7",
+      "标题": "run_tests 会写真实 state/（没有隔离层）",
+      "状态": "open",
+      "证据": "跑 run_tests 期间 state/agent_positions.json、state/filter_options.json、state/.game.lock、state/farm_log.json 的 mtime 都变了；并生成 state/failures/*_测试_不存在",
+      "核实时间": "2026-12-01T23:05",
+      "备注": "修法：给 state 根目录一个环境变量覆盖口，测试全指到临时目录。"
+    },
+    {
+      "id": "SINGLETON-LOCK-NOHEARTBEAT",
+      "块": "B3",
+      "标题": "单实例锁只看 pid 存活，进程卡住就锁死后续所有工具",
+      "状态": "open",
+      "证据": "core/atomic.py:207-274；实测 23:01 有个「驱动游戏」进程持锁，期间两个 --help 各挂 4~5 分钟，持锁进程烧了 97.56 秒 CPU 才退",
+      "核实时间": "2026-12-01T23:06",
+      "备注": "建议锁文件加心跳时间，超过 N 分钟没更新就允许抢占。"
+    },
+    {
+      "id": "DAILY-NO-PROGRESS",
+      "块": "B6",
+      "标题": "养成主链路跑完质量分不变（21.0 → 21.0），无法区分「没得做」和「做了没生效」",
+      "状态": "needs-decision",
+      "证据": "state/disc_progress.json：佩洛伊斯 6 条记录（11-28×4、11-30×2）质量分全是 21.0；凯撒 12-01 两条 total=0",
+      "核实时间": "2026-12-01T23:03",
+      "备注": "要拍的问题：每一步是否必须回读确认？这决定了 B5/B6 的改造范围。"
+    },
+    {
+      "id": "DOC-NEVER-RAN-CLAIM",
+      "块": "B0",
+      "标题": "5 份文档写「执行模式从未真跑过」，与 state/ 里的 4 天执行记录矛盾",
+      "状态": "open",
+      "证据": "HANDOFF.md:17、:118；COMPLETION.md:96；BLOCKED.md:332/396/504 对比 state/disc_progress.json 与 state/farm_log.json",
+      "核实时间": "2026-12-01T23:03",
+      "备注": "这是「账本没回填」的典型：旧账全写 open，新账全写 done，两边都不改。"
+    },
+    {
+      "id": "AUDIT-PROVENANCE",
+      "块": "B0",
+      "标题": "BUG-0xx 编号无法复核：AUDIT-BUGS.md 原件已不存在，且两份文件里同号异义",
+      "状态": "open",
+      "证据": "glob **/AUDIT-BUGS* → 0 命中；AUDIT-STATUS.md 与 KNOWN-GAPS.md 对 BUG-032/035/037/038/041/042 给出完全不同的条目",
+      "核实时间": "2026-12-01T23:02",
+      "备注": "以后只认 STATUS.json 的 id，不再引用不可考的 BUG 号。"
+    },
+    {
+      "id": "DOC-TEST-COUNT",
+      "块": "B0",
+      "标题": "用例数在文档里有 300+/660/674 三种说法，且那个「守着它的测试」只查下限",
+      "状态": "open",
+      "证据": "AGENTS.md:723「300+」/ AUDIT-STATUS.md:16「660」/ 实测 661+3+10=674；test_core.py:6635 的 TestDocsCountIsHonest 只对 test_core.py 且带 + 走 assertGreaterEqual",
+      "核实时间": "2026-12-01T23:00",
+      "备注": "所以「有测试守着」这句话现在保护不了任何东西。"
+    },
+    {
+      "id": "UI-MAP-COVERAGE",
+      "块": "B4",
+      "标题": "界面测绘只做了 2 页（装备页 / 驱动盘筛选面板），页面清单本身都没有",
+      "状态": "open",
+      "证据": "tools/ui_map/ 只有 2 个 json；core/ui_driver.py:49 load_map 无表返回 {}",
+      "核实时间": "2026-12-01T23:08",
+      "备注": "先定「要测绘哪些页」的清单，再按页推进；每页配一组回放现场。"
+    },
+    {
+      "id": "ENV-SANDBOX-FALSE-RED",
+      "块": "B7",
+      "标题": "run_tests / audit_ship 在当前沙箱里必然假红（EACCES on 0o700 temp dirs）",
+      "状态": "known-env",
+      "证据": "Path.mkdir(mode=0o700) → PermissionError；Path.mkdir() → OK；32 个用例全因 tempfile.mkdtemp 的 0o700 目录被拒写",
+      "核实时间": "2026-12-01T23:10",
+      "备注": "要在沙箱外的普通终端复跑一次，才知道真红绿。"
+    }
+  ]
+}

@@ -97,7 +97,7 @@ print("=" * 80)
 print("③ 缺哪些发 GitHub 必备的文件")
 print("=" * 80)
 NEED = {
-    "README.md": "项目说明 / 安装步骤 / 用法",
+    "docs/archive/README.md": "项目说明 / 安装步骤 / 用法",
     "requirements.txt": "Python 依赖",
     ".gitignore": "排除状态/日志/缓存",
     "LICENSE": "开源协议",

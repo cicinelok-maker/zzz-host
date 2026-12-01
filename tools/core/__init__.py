@@ -100,7 +100,9 @@ _LAZY = {
     "Input": (".input", "Input"),
     "Ui": (".ui", "Ui"),
     "Journal": (".journal", "Journal"),
-    "Progress": (".progress", "Progress"),
+    # **`Progress` 在 2026-12-01 重组时删掉了** —— `core/progress.py` 是唯一
+    # 一个「0 处 import」的模块（86 行）。**删模块必须同时删这张表**，
+    # 否则 `test_lazy_names_are_reachable` 会 `ModuleNotFoundError`。
     "Machine": (".machine", "Machine"),
     "TRANSITIONS": (".machine", "TRANSITIONS"),
     "anchors": (".anchors", None),

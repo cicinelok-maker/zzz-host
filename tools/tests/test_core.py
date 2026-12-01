@@ -1676,8 +1676,8 @@ class TestDocsMatchCode(unittest.TestCase):
     （而且那行是 `gen_tools_doc.py` 生成的，改了也会被覆盖回来）。
     """
 
-    DOCS = ("AGENTS.md", "TOOLS.md", "README.md", "DISC_LOOP.md",
-            "START_HERE.md")
+    DOCS = ("AGENTS.md", "TOOLS.md", "docs/archive/README.md", "docs/archive/DISC_LOOP.md",
+            "docs/archive/START_HERE.md")
 
     def test_no_ghost_tools(self):
         """文档里提到的 `xxx.py` 必须真的存在（含 _legacy）。"""
@@ -1798,21 +1798,21 @@ class TestDocsMatchCode(unittest.TestCase):
                          f"毕业阈值不一致：disc_cfg={a} grind={b} status={c}")
 
     def test_doc_thresholds_match_code(self):
-        """DISC_LOOP.md 写的毕业阈值要和代码一致。"""
+        """docs/archive/DISC_LOOP.md 写的毕业阈值要和代码一致。"""
         import pathlib
         import sys
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import zzz_status
         root = pathlib.Path(__file__).resolve().parent.parent.parent
-        doc = root / "DISC_LOOP.md"
+        doc = root / "docs/archive/DISC_LOOP.md"
         if not doc.exists():
-            self.skipTest("DISC_LOOP.md 不在当前集合里")
+            self.skipTest("docs/archive/DISC_LOOP.md 不在当前集合里")
         txt = doc.read_text(encoding="utf-8")
         for name, val in zzz_status.GRAD:
             expect = f"| {name} | **{val:g}** |"
             alt = f"| {name} | {val:g} |"
             self.assertTrue(expect in txt or alt in txt,
-                            f"DISC_LOOP.md 里 {name} 的阈值不是 {val:g}")
+                            f"docs/archive/DISC_LOOP.md 里 {name} 的阈值不是 {val:g}")
 
 
 class TestGrindStatusCache(unittest.TestCase):
@@ -2108,7 +2108,7 @@ class TestDefaultAgentIsConfigurable(unittest.TestCase):
         测试就把 docstring 当成了「还写死着」。
 
         前三次：`zzz_cost` 的 `range(cur, 12)`、outcome rules 的解释注释、
-        `START_HERE.md` 里解释 od_farm 的说明。
+        `docs/archive/START_HERE.md` 里解释 od_farm 的说明。
 
         **文本检查会被「解释问题的文字」污染；AST 不会。**
         """
@@ -2857,7 +2857,7 @@ class TestReleaseSensitiveGate(unittest.TestCase):
     def test_legitimate_files_pass(self):
         """别把正常文件也拦了 —— 误报会让人养成「这个红灯不用管」的习惯。"""
         for p in ("paths.example.json", "targets.json", "tools/disc_meta.json",
-                  "tools/zzz_daily.py", "README.md", "admin.ps1"):
+                  "tools/zzz_daily.py", "docs/archive/README.md", "admin.ps1"):
             self.assertIsNone(self._hit(p), f"{p} 被误拦了")
 
     def test_patterns_not_empty(self):
@@ -4780,7 +4780,7 @@ class TestReleaseWorkflowIsSane(unittest.TestCase):
     ## 原来三处
 
     ① 隐私检查用 `Get-ChildItem -Recurse` 扫**整个工作区** ——
-       把 `od_test/`、`MAINTENANCE.md`、`HANDOFF.md` 全扫进去，
+       把 `od_test/`、`MAINTENANCE.md`、`docs/archive/HANDOFF.md` 全扫进去，
        而那些本来就不进 zip。于是 `$bad.Count` 恒 > 0，
        **打 tag 发布必然在这一步失败**。
 
@@ -4834,13 +4834,13 @@ class TestReleaseWorkflowIsSane(unittest.TestCase):
             self.fail("找不到 unzip -l 那一行")
 
     def test_handoff_excluded_from_release(self):
-        """`HANDOFF.md` 写满本机路径，不能进发布集。"""
+        """`docs/archive/HANDOFF.md` 写满本机路径，不能进发布集。"""
         import sys
         import pathlib
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         from publish_github import IGN_FILES
-        self.assertIn("HANDOFF.md", IGN_FILES,
-                      "HANDOFF.md 没被排除 —— 里面有 C:\\Users\\<名> 这种路径")
+        self.assertIn("docs/archive/HANDOFF.md", IGN_FILES,
+                      "docs/archive/HANDOFF.md 没被排除 —— 里面有 C:\\Users\\<名> 这种路径")
 
 
 class TestPublishKeepsHistory(unittest.TestCase):
@@ -6638,15 +6638,15 @@ class TestDocsCountIsHonest(unittest.TestCase):
     ## 原来四处不一致
 
         AGENTS.md    138 个用例
-        HANDOFF.md   204 个用例
-        COMPLETION.md 161
-        FIXED-REPORT.md 141 / 160
+        docs/archive/HANDOFF.md   204 个用例
+        docs/archive/COMPLETION.md 161
+        docs/archive/FIXED-REPORT.md 141 / 160
 
     而实际一直在涨。**文档和代码脱节比没有文档更糟** ——
     读者看到 138 会以为「就这么多」，实际有 300 多。
 
     处理办法分两类：
-    · **现行文档**（AGENTS.md / HANDOFF.md）→ 必须等于当前值，这条测试强制
+    · **现行文档**（AGENTS.md / docs/archive/HANDOFF.md）→ 必须等于当前值，这条测试强制
     · **历史快照**（FIXED-REPORT / COMPLETION / STATUS）→ 加日期横幅，
       里面的数字是当时的，不改（改了就是伪造记录）
     """
@@ -6693,13 +6693,13 @@ class TestDocsCountIsHonest(unittest.TestCase):
         self._check_claim("AGENTS.md")
 
     def test_handoff_md_matches(self):
-        self._check_claim("HANDOFF.md")
+        self._check_claim("docs/archive/HANDOFF.md")
 
     def test_historical_docs_are_marked(self):
         """历史快照必须有日期横幅 —— 否则它的旧数字看起来像「错的」。"""
         import pathlib
         root = pathlib.Path(__file__).resolve().parent.parent.parent
-        for name in ("FIXED-REPORT.md", "COMPLETION.md", "STATUS.md"):
+        for name in ("docs/archive/FIXED-REPORT.md", "docs/archive/COMPLETION.md", "docs/archive/STATUS.md"):
             p = root / name
             if not p.exists():
                 continue
@@ -10171,7 +10171,7 @@ class TestElemTableMatchesGenerator(unittest.TestCase):
                       f"有 {hits} 处开始读那张表了 —— 把 BUG-129 的注释更新掉")
 
 class TestDiscLoopDocMatchesCode(unittest.TestCase):
-    """`DISC_LOOP.md` 的两张表必须和代码一致（BUG-184 / BUG-185）。
+    """`docs/archive/DISC_LOOP.md` 的两张表必须和代码一致（BUG-184 / BUG-185）。
 
     ## 这两条都是「文档错了，代码是对的」
 
@@ -10194,9 +10194,9 @@ class TestDiscLoopDocMatchesCode(unittest.TestCase):
 
     def _doc(self):
         import pathlib
-        p = pathlib.Path(__file__).resolve().parent.parent.parent / "DISC_LOOP.md"
+        p = pathlib.Path(__file__).resolve().parent.parent.parent / "docs/archive/DISC_LOOP.md"
         if not p.exists():
-            self.skipTest("发布集里没有 DISC_LOOP.md")
+            self.skipTest("发布集里没有 docs/archive/DISC_LOOP.md")
         return p.read_text(encoding="utf-8")
 
     def test_dungeon_table_matches_disc_meta(self):
@@ -10876,7 +10876,7 @@ class TestDocCharacterCountMatches(unittest.TestCase):
 
     ## 病
 
-    `README.md:198` 和 `INSTALL.md` 两处都写着「**14 个角色**」，
+    `docs/archive/README.md:198` 和 `INSTALL.md` 两处都写着「**14 个角色**」，
     而 `disc_meta.json` 里配了 **64** 个（全角色库）。
 
     14 是「**这个账号上有几个角色**」——两个数都对，但**说的是两件事**
@@ -10896,7 +10896,7 @@ class TestDocCharacterCountMatches(unittest.TestCase):
             self.skipTest("发布集里没有 disc_meta.json")
         real = len(json.loads(meta.read_text(encoding="utf-8")).get("角色") or {})
         bad = []
-        for name in ("README.md", "INSTALL.md"):
+        for name in ("docs/archive/README.md", "INSTALL.md"):
             f = root / name
             if not f.exists():
                 continue
@@ -11258,7 +11258,7 @@ class TestReleaseSensitivePatterns(unittest.TestCase):
                     "od_test/y.log", ".env", "tools/feishu.py", "k.pem"):
             self.assertTrue(leaks(bad), f"{bad} 应该被拦下")
         # **不该拦的**
-        for ok in ("config.json", "tools/disc_meta.json", "README.md",
+        for ok in ("config.json", "tools/disc_meta.json", "docs/archive/README.md",
                    "tools/zzz_daily.py"):
             self.assertFalse(leaks(ok), f"{ok} 是该发布的，被误拦了")
 
@@ -12472,7 +12472,7 @@ class TestCoreImportsAreLazy(unittest.TestCase):
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import core
         for name in ("Vision", "Input", "Ui", "anchors", "Machine",
-                     "Journal", "Progress", "Region", "TRANSITIONS"):
+                     "Journal", "Region", "TRANSITIONS"):
             self.assertTrue(hasattr(core, name), f"core.{name} 拿不到")
         self.assertIs(core.Screen, core.Vision,
                       "core.Screen 应该是 core.Vision 的旧名字")
@@ -13336,7 +13336,7 @@ class TestNoAlwaysTrueVerify(unittest.TestCase):
     #
     # 「必须一致」和「不能是子集」都会**制造假阳性**。
     # 真正有证据的只有「纯数字 verify 必然恒真」，那条留在上面。
-    # 其余强弱差异记在 AUDIT-STATUS.md 的「待真机确认」里。
+    # 其余强弱差异记在 docs/archive/AUDIT-docs/archive/STATUS.md 的「待真机确认」里。
 
     def test_no_numeric_only_verify(self):
         bad = [(t.src, t.dst, t.verify) for t in self._transitions()
