@@ -733,8 +733,58 @@ def select_agent(ui: Ui, name: str, max_scroll: int = 80) -> bool:
     vs, inp = ui.vs, ui.inp
     vs.frame(force=True)
 
-    cur = current_agent(ui)
-    if _is_real_agent(cur) and (cur == name or name in cur or cur in name):
+    # **早退前先确认「我在养成指南页」**（2026-12-01，第三个「假成功」）。
+    #
+    # 实测：工具说「已经是「凯撒」」并返回 True，**而屏幕上是丽娜**。
+    # 因为 `current_agent()` 读的是「养成指南顶部」那块区域，
+    # **而当时游戏在代理人选择页** —— 它读到脏数据，判成「已经是凯撒」。
+    #
+    # 同一个病今天出现三次：
+    #   ① `open_guide` 判据命中装备页上的「代理人攻略」按钮 -> 假成功
+    #   ② 训练页只滚 12 下（实际要 26）-> 下半页永远读不到
+    #   ③ 这里：在非指南页读名字 -> 读到什么都信
+    #
+    # **共同点：判据没绑定「我在哪一页」。**
+    #
+    # 现在：锚点必须是「养成指南」相关，才允许早退；否则老老实实走完整流程。
+    _at_guide = False
+    try:
+        from core import anchors as _A
+        _pg = _A.describe(vs)
+        # **只有「养成指南」算「在指南页」**（2026-12-01 修的）。
+        #
+        # 第一版我写成：
+        #     _at_guide = ("养成指南" in _pg) or ("**代理人列表**" in _pg)
+        #
+        # 而「代理人列表」**是另一个页面**（选代理人那个大图页）——
+        # 于是从那里调用时会判成「已经在指南页」，跳过 `open_guide`，
+        # 直接去点那个页面上不存在的 `⊞`，报「⊞ 没打开选择代理人」。
+        #
+        # **把两个不同的页面当成同一个，等于没判。**
+        _at_guide = "养成指南" in _pg
+    except Exception:
+        _at_guide = True          # 锚点不可用时退回原行为（别把功能弄挂）
+
+    # **不在指南页就自己进去**（2026-12-01）。
+    #
+    # 原来 `select_agent` 假设「调用方已经站在养成指南页上」——
+    # 而实测：从代理人选择页直接调它，它会去点那个页面上不存在的 `⊞`，
+    # 报「⊞ 没打开选择代理人」，然后返回 False。
+    #
+    # **多一层「我先进去」不多余** —— 而且它比调用方各自记得先
+    # `open_guide()` 更可靠（今天已经因为「调用方忘了前置」踩过好几次）。
+    if not _at_guide:
+        try:
+            if open_guide(ui):
+                vs.frame(force=True)
+                from core import anchors as _A2
+                _at_guide = "养成指南" in _A2.describe(vs)
+        except Exception:
+            pass
+
+    cur = current_agent(ui) if _at_guide else ""
+    if _at_guide and _is_real_agent(cur) and (
+            cur == name or name in cur or cur in name):
         print(f"  已经是「{cur}」")
         return True
 
