@@ -109,21 +109,56 @@ def pick_state(ui, name: str) -> bool:
 
 
 def pick_set(ui, set_name: str) -> bool:
-    """按套装筛。**需要先点「点击选择」再选套装** —— 列表长什么样还没测。
+    """按套装筛。**三步：找到 -> 点 -> 点「确认筛选」。**
 
-    **没测过的分支**：这里只做「点开选择列表」并返回 True，
-    真正的选择留给调用方（或者下一轮补测）。
+    ## 实测结构（2026-12-01）
+
+    点「点击选择」之后进的是 `套装网格`：
+
+        套装筛选
+          [选择] 14
+          荆棘玫瑰   戴羽之誓   拂晓行纪
+          囚徒手记   雪兔梦游仙境  流光咏叹   沧浪行歌
+          月光骑士颂  拂晓生花    山大王     云岿如我
+          [展开]                    <- **还有更多藏在展开里**
+          [重置]  [确认筛选]         <- **不点确认不选生效**
+
+    ## 返回
+
+    `True` = 选中并确认了。`False` = 网格里没有这个套装（**不是「点失败」**，
+    调用方要区分「没有这套装」和「点错了」）。
     """
     vs, inp = ui.vs, ui.inp
-    h = vs.find("点击选择", (1200, 250, 1920, 400))
-    if not h:
+
+    # ---- ① 打开套装网格 ----
+    h = vs.find("点击选择", (1120, 0, 1920, 500))
+    if h:
+        inp.click(h["cx"], h["cy"], wait=2.5)
+        vs.frame(force=True)
+    if vs.find("套装筛选", (0, 0, 1920, 400)) is None:
         return False
-    inp.click(h["cx"], h["cy"], wait=2.0)
+
+    # ---- ② 找套装名（找不到就展开一次再找）----
+    hit = vs.find(set_name, (0, 150, 1600, 1000))
+    if not hit:
+        for it in vs.items((1400, 700, 1800, 1000)):
+            if "展开" in (it.get("text") or ""):
+                inp.click(int(it.get("cx") or 0), int(it.get("cy") or 0),
+                          wait=1.8)
+                vs.frame(force=True)
+                break
+        hit = vs.find(set_name, (0, 150, 1600, 1000))
+    if not hit:
+        return False
+
+    inp.click(hit["cx"], hit["cy"], wait=1.4)
     vs.frame(force=True)
-    h2 = vs.find(set_name, (1000, 100, 1920, 1080))
-    if not h2:
+
+    # ---- ③ **必须点「确认筛选」** ----
+    ok = vs.find("确认筛选", (0, 700, 1600, 1050))
+    if not ok:
         return False
-    inp.click(h2["cx"], h2["cy"], wait=2.0)
+    inp.click(ok["cx"], ok["cy"], wait=2.5)
     vs.frame(force=True)
     return True
 
