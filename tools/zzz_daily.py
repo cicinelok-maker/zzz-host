@@ -287,6 +287,16 @@ def run_from_targets(agents: list[str], run_it: bool, max_n: int = 0) -> int:
     return 0
 
 
+def detect_needs_for_skip(agent: str) -> dict:
+    """给「驱动盘要不要跳过」用的缺口判断。
+
+    **单独包一层**，因为缺口分析那段的结果存在局部变量里，
+    而驱动盘这一步在另一个分支内 —— 直接引用会 NameError。
+    """
+    from core.farm_gap import detect_needs
+    return detect_needs(agent)
+
+
 def _snap_all(agent: str) -> dict:
     """把各系统的当前状态抓一份快照，用于跑前/跑后对比。
 
@@ -1048,7 +1058,6 @@ def main() -> int:
                 _pend = [x[0] for x in steps if x[0] not in _done_before]
                 if "farm" not in skip:
                     _pend.append("刷本")
-                if "disc" not in skip:
                     _pend.append("驱动盘")
                 _pause.save(args.agent, _done_before, _pend, "进行中")
             except Exception:
@@ -1066,7 +1075,29 @@ def main() -> int:
     # ---- 驱动盘：刷本之后统一处理一次 ----
     # 内含：盘点 → 缺口 → 调律 → 训练（带初始判定+止损）→ 换装 → 回收
     # 只训一次，且处理的是「刚刷到的盘 + 已有的盘」
-    if "disc" not in skip:
+    # **基础没打好就不进这一步**（2026-12-01，用户规则 + 实测代价）
+    #
+    # 用户原话：「还有驱动盘如果前面那些基础没打好就先别刷」
+    #
+    # 上一轮真跑：计划层已经说「基础没打好就别刷盘」，
+    # **但执行层这一步照跑了 858 秒**，最后报「驱动盘这步没做成事」。
+    # **计划说别做、执行层还是要做 —— 脱节的第二个实例。**
+    _basics_missing = []
+    try:
+        _nd = detect_needs_for_skip(args.agent)
+        for _k, _zh in (("level", "角色等级"), ("_wengine", "音擎"),
+                        ("skill", "技能"), ("core", "核心技")):
+            if _nd.get(_k) is True:
+                _basics_missing.append(_zh)
+    except Exception:
+        pass
+    if _basics_missing:
+        _miss = " / ".join(_basics_missing)
+        print(f"\n--- 驱动盘 --- 跳过：基础还没打好（{_miss} 还有缺口）")
+        print("     先把等级/音擎/技能/核心技补上 —— 盘是词条随机的，"
+              "得慢慢刷，不该抢基础的电量")
+
+    if "disc" not in skip and not _basics_missing:
         if args.run:
             ok, out = run("驱动盘", [str(HERE / "zzz_disc_daily.py"), args.agent,
                                      "--run", "--no-farm"], 5400)
