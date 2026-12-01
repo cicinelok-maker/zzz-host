@@ -136,16 +136,40 @@ def segment_needs(agent: str) -> dict:
     """
     sn = still_need(agent)
     if not sn:
-        return {"level": False, "wengine": False, "skill": False,
-                "core": False, "known": False}
+        return {"level": None, "wengine": None, "skill": None,
+                "core": None, "known": False}
 
-    def _hit(keys) -> bool:
-        return any(v > 0 for k, v in sn.items() if any(x in k for x in keys))
+    # **「没提到这一节」和「这一节不缺」是两件事**（2026-12-01 修的）。
+    #
+    # 第一版写成：
+    #
+    #     def _hit(keys):
+    #         return any(v > 0 for k, v in sn.items() if any(x in k for x in keys))
+    #
+    # 于是「音擎」这一节**根本不在明细里**时，`any(...)` 对空集合返回 False
+    # -> 报 `wengine=False` -> 调用方理解成「音擎材料够了」。
+    #
+    # 实测凯撒的明细只有两节：
+    #
+    #     代理人升级&晋升   /   代理人技能升级
+    #
+    # **没有音擎、没有核心技。** 那是「指南没列这两项」，不是「这两项够了」。
+    #
+    # 所以现在返回三态：
+    #
+    # · `True`  -- 有这一节，且仍需 > 0        -> 确实缺
+    # · `False` -- 有这一节，且仍需 == 0       -> **确实够**
+    # · `None`  -- 明细里没有这一节            -> **不知道**，调用方要兜底
+    def _state(keys):
+        hit = [v for k, v in sn.items() if any(x in k for x in keys)]
+        if not hit:
+            return None                      # 没提到 = 不知道
+        return any(v > 0 for v in hit)
 
     return {
-        "level": _hit(("升级", "晋升")),
-        "wengine": _hit(("音擎",)),
-        "skill": _hit(("技能",)),
-        "core": _hit(("核心技", "核心")),
+        "level": _state(("升级", "晋升")),
+        "wengine": _state(("音擎",)),
+        "skill": _state(("技能",)),
+        "core": _state(("核心技", "核心")),
         "known": True,
     }

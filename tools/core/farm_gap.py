@@ -127,125 +127,126 @@ def analyze(agent: str, slots: list[dict]) -> list[dict]:
 
 
 def detect_needs(agent: str) -> dict:
-    """从 `state/` 里的实际数据判断**这个角色缺什么**。
+    """判断**这个角色缺什么材料**。返回四态字段 + `_source`。
 
-    ## 为什么需要（2026-11-30，真跑一轮发现的）
+    ## 两个数据源，优先真实
 
-    `plan()` 原来只在 `need_skill=True` / `need_core=True` 时才算材料缺口，
-    而 `zzz_daily` 传的是 **CLI 开关，默认 False**。
+    · **优先**：`core.material_detail`（游戏「养成材料明细」的缓存）——
+      `所需 / 已有 / 仍需` 三列，带材料名，**准确**
+    · **兜底**：读 `state/` 里那几个文件推断 —— 粗略，且经常过期
 
-    结果真跑那一轮：
+    ## 三态（2026-12-01 踩了两次才搞对）
 
-    ```
-    缺口 + 电量规划：
-      驱动盘：高塔与巨炮 ×1（60 电）  机师与叛甲 ×1（60 电）
-      （没有一条材料）
-    然后：
-      音擎养成 NG / 角色等级 NG / 技能升级 NG / 核心技 NG  —— 全是材料不足
-    ```
+    每个字段可能是：
 
-    **电量全砸在盘上，另外四个系统没饭吃。**
+    · `True`  —— 确定缺
+    · `False` —— **确定够**（明细里有这一节，且仍需 == 0）
+    · `None`  —— **不知道**（明细里没这一节，兜底也读不到）
 
-    ## 判据（都读 state，不碰游戏）
+    **`None` 不等于 `False`。** 这是本仓反复出现的同一类错误：
 
-    | 系统 | 从哪看 | 怎么算「缺」 |
-    |---|---|---|
-    | 技能 | `state/skill_status.json` | 有技能没满 |
-    | 核心技 | `state/core_status_<agent>.json` | `costs` 里 `已有 < 所需` |
-    | 角色等级 | `state/status_<agent>.json` | `char_level` 存在且低于满级 |
+    · 第一版 `segment_needs`：`any(...)` 对空集合返回 False
+      -> 「音擎不在明细里」被当成「音擎够了」
+    · 第二版 `detect_needs`：`bool(seg["core"])`，`bool(None)` 是 False
+      -> **三态改造之后又犯一次**
 
-    读不到就当**不缺**（`False`）—— 不猜。
+    所以这里**逐字段判断**：只有拿到 `True/False` 才采信，
+    `None` 就去兜底源补，兜底也读不到就**保持 `None`**。
     """
-    need = {"skill": False, "core": False, "level": False, "detail": []}
-    S = BASE / "state"
+    need = {"skill": None, "core": None, "level": None,
+            "_wengine": None, "detail": [], "_source": ""}
 
-    # ---- **优先用游戏里的「养成材料明细」**（2026-12-01）----
-    #
-    # 那才是准确来源：`所需 / 已有 / 仍需` 三列，带材料名。
-    # 下面那套「读 state 猜」只在**没有明细缓存**时兜底。
-    #
-    # **`known=False` 不等于「不缺」** —— 那是「不知道」，必须继续往下兜底。
+    # ---- ① 优先：真实明细 ----
+    _unknown = ["level", "skill", "core", "wengine"]
     try:
         from core import material_detail as _md
         seg = _md.segment_needs(agent)
         if seg.get("known"):
-            need["skill"] = bool(seg["skill"])
-            need["core"] = bool(seg["core"])
-            need["level"] = bool(seg["level"])
-            sn = _md.still_need(agent)
-            for k, v in sn.items():
+            for _k in ("level", "skill", "core"):
+                _v = seg.get(_k)
+                if _v is not None:
+                    need[_k] = bool(_v)
+                    _unknown.remove(_k)
+            _w = seg.get("wengine")
+            if _w is not None:
+                need["_wengine"] = bool(_w)
+                _unknown.remove("wengine")
+            for k, v in _md.still_need(agent).items():
                 if v > 0:
                     need["detail"].append(f"{k}：还差 {v} 份")
             need["_source"] = "养成材料明细"
-            need["_wengine"] = bool(seg.get("wengine"))
-            return need
+            if not _unknown:
+                return need
+            need["detail"].append(
+                "明细里没有这几项：" + " / ".join(_unknown) +
+                " —— **不等于够**，下面用 state 兜底")
     except Exception as _e:
-        need["detail"].append(f"（材料明细读不了：{_e}，下面用 state 兜底）")
+        need["detail"].append(f"（材料明细读不了：{_e}）")
 
+    # ---- ② 兜底：读 state 推断（只补 `_unknown`，不覆盖已确定的）----
+    S = BASE / "state"
+    _src = need["_source"] or "state 推断"
 
-    # ---- 技能 ----
-    try:
-        f = S / "skill_status.json"
-        if f.exists():
+    if "skill" in _unknown:
+        try:
+            f = S / "skill_status.json"
+            if f.exists():
+                import json as _j
+                d = _j.loads(f.read_text(encoding="utf-8"))
+                sk = d.get("skills") or d
+                if isinstance(sk, dict):
+                    for k, v in sk.items():
+                        if k.startswith("_"):
+                            continue
+                        n = re.sub(r"\D", "", str(v))
+                        if n and int(n[:2]) < 12:
+                            need["skill"] = True
+                            need["detail"].append(f"技能 {k} 未满 12（state）")
+                            break
+        except Exception:
+            pass
+
+    if "core" in _unknown:
+        try:
             import json as _j
-            d = _j.loads(f.read_text(encoding="utf-8"))
-            sk = d.get("skills") or d
-            if isinstance(sk, dict):
-                for k, v in sk.items():
-                    if k.startswith("_"):
-                        continue
-                    import re as _re
-                    _n = _re.sub(r"\D", "", str(v))
-                    # 单个技能没到 12 级 -> 缺
-                    if _n and int(_n[:2]) < 12:
-                        need["skill"] = True
-                        need["detail"].append(f"技能 {k}={v}（未满 12）")
-                        break
-    except Exception:
-        pass
-
-    # ---- 核心技 ----
-    try:
-        import json as _j
-        for cand in (S / f"core_status_{agent}.json", S / "core_status.json"):
-            if not cand.exists():
-                continue
-            d = _j.loads(cand.read_text(encoding="utf-8"))
-            lack = 0
-            for k, v in d.items():
-                if k.startswith("_") or not isinstance(v, dict):
+            for cand in (S / f"core_status_{agent}.json", S / "core_status.json"):
+                if not cand.exists():
                     continue
-                for pair in (v.get("costs") or []):
-                    try:
-                        h, nn = int(pair[0]), int(pair[1])
-                    except Exception:
+                d = _j.loads(cand.read_text(encoding="utf-8"))
+                lack = 0
+                for k, v in d.items():
+                    if k.startswith("_") or not isinstance(v, dict):
                         continue
-                    if h < nn:
-                        lack += nn - h
-            if lack:
-                need["core"] = True
-                need["detail"].append(f"核心技还缺 {lack} 份材料")
-            break
-    except Exception:
-        pass
+                    for pair in (v.get("costs") or []):
+                        try:
+                            h, nn = int(pair[0]), int(pair[1])
+                        except Exception:
+                            continue
+                        if h < nn:
+                            lack += nn - h
+                if lack:
+                    need["core"] = True
+                    need["detail"].append(f"核心技还缺 {lack} 份（state）")
+                break
+        except Exception:
+            pass
 
-    # ---- 角色等级 ----
-    try:
-        import json as _j
-        f = S / f"status_{agent}.json"
-        if f.exists():
-            d = _j.loads(f.read_text(encoding="utf-8"))
-            lv = d.get("char_level") or d.get("level")
-            if lv:
-                import re as _re
-                _n = _re.sub(r"\D", "", str(lv))
-                if _n and int(_n[:2]) < 60:
-                    need["level"] = True
-                    need["detail"].append(f"角色等级 {lv}（未满 60）")
-    except Exception:
-        pass
+    if "level" in _unknown:
+        try:
+            import json as _j
+            f = S / f"status_{agent}.json"
+            if f.exists():
+                d = _j.loads(f.read_text(encoding="utf-8"))
+                lv = d.get("char_level") or d.get("level")
+                if lv:
+                    n = re.sub(r"\D", "", str(lv))
+                    if n and int(n[:2]) < 60:
+                        need["level"] = True
+                        need["detail"].append(f"角色等级 {lv}（state）")
+        except Exception:
+            pass
 
-    need["_source"] = "state 推断"
+    need["_source"] = _src
     return need
 
 
