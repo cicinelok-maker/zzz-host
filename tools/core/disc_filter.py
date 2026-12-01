@@ -139,8 +139,79 @@ def reset(ui) -> bool:
 
 
 def count_cards(ui) -> int:
-    """数左侧网格里有几张盘（「等级N」标签个数）。"""
+    """数**当前一屏**左侧网格里有几张盘（「等级N」标签个数）。
+
+    **只是一屏。** 实测一屏 20 张、全量 24 张 —— 差的那 4 张在下面一排。
+
+    **但这个数够用了**：筛选的目的是「把候选缩到一屏以内」。
+    一屏 ≤ 20 就说明筛得够细，可以直接读；还是 20 说明还要加条件。
+    """
     vs = ui.vs
     vs.frame(force=True)
     return sum(1 for it in vs.items((30, 100, 560, 1050))
                if (it.get("text") or "").strip().startswith("等级"))
+
+
+def _grid(ui):
+    """取「驱动盘网格」这个可滚区域的配置和矩形。"""
+    r = Page(ui, PAGE).region("驱动盘网格")
+    return (r or {}), tuple((r or {}).get("区域") or (30, 100, 560, 1050))
+
+
+def scroll_grid_to_top(ui) -> None:
+    """把网格滚回最上面。
+
+    **每次筛选之后都要调用** —— 否则上一轮的滚动位置会带过来，
+    你会以为「筛完只有这么几张」，其实是滚到中间了。
+    """
+    r, _box = _grid(ui)
+    vs, inp = ui.vs, ui.inp
+    spot = (r or {}).get("落点") or [280, 600]
+    inp.move(int(spot[0]), int(spot[1]))
+    time.sleep(0.2)
+    for _ in range(int((r or {}).get("最多滚") or 20)):
+        inp.wheel(3, wait=0.35)
+    vs.frame(force=True)
+
+
+def find_card(ui, predicate) -> dict:
+    """在网格里滚着找一屏满足 `predicate(items)` 的内容。
+
+    `predicate` 收到当前一屏的 `[(y, x, text), ...]`，自己判断「这一屏里有没有我要的」。
+
+    ## 为什么接口这么笨
+
+    **「找什么样的盘」是业务判断（要什么套装、几条有效词条），
+    驱动层不该知道。** 驱动层只负责「滚 + 把看见的给你」。
+
+    ## 返回
+
+    `{"found": bool, "screen": 第几屏, "items": 那一屏的元素}`  ——
+    具体是哪张卡由调用方从 `items` 里再定位。
+    """
+    r, box = _grid(ui)
+    vs, inp = ui.vs, ui.inp
+    spot = (r or {}).get("落点") or [280, 600]
+    step = int((r or {}).get("步长") or 3)
+    wait = float((r or {}).get("等待") or 1.0)
+    limit = int((r or {}).get("最多滚") or 20)
+
+    inp.move(int(spot[0]), int(spot[1]))
+    time.sleep(0.2)
+
+    last = None
+    for i in range(limit):
+        vs.frame(force=True)
+        items = [(int(it.get("cy") or 0), int(it.get("cx") or 0),
+                  (it.get("text") or "").strip())
+                 for it in vs.items(box)]
+        items = [x for x in items if x[2]]
+        if predicate(items):
+            return {"found": True, "screen": i, "items": items}
+        sig = "|".join(sorted(t for _y, _x, t in items))
+        if sig == last:
+            break
+        last = sig
+        inp.wheel(-step, wait=wait)
+        time.sleep(0.2)
+    return {"found": False, "screen": -1, "items": []}
