@@ -355,6 +355,56 @@ def _select_once(ui: Ui, m: Machine, name: str, verbose: bool) -> bool:
     return False
 
 
+def shown_agent(vs) -> str:
+    """读**左下角那个名字牌**上的角色名 —— 「当前选中的是谁」最直接的信号。
+
+    ## 为什么需要（2026-12-01）
+
+    实测 `select_agent(凯撒)` 返回 True，**而屏幕上是丽娜**：
+
+        候选位置 12 个
+        找到「凯撒」@ (1429, 1014)
+        结果左下角：**丽娜**
+
+    逐头像扫描（`_select_once`）会 OCR「等级N」标签来定位头像，
+    **但「标签位置 -> 头像位置 -> 这个头像是谁」这条链任何一环偏了，
+    就会点到相邻的卡**，而它**没有任何「点完是不是切过去了」的验证**。
+
+    ## 这个函数读什么
+
+    截图实测：左下角名字牌在 `(150, 900)-(420, 990)`，
+    名字在 `(236, 941)`。
+
+    **和 `zzz_guide.current_agent()` 读的完全不是一处** ——
+    那个读养成指南顶部，这个读代理人列表左下角。
+    **两个独立信号，一致才可靠。**
+    """
+    try:
+        vs.frame(force=True)
+        items = vs.items((150, 895, 430, 995))
+    except Exception:
+        return ""
+    if not items:
+        return ""
+    # 取最大的那个文本框（名字牌上一般就一行）
+    items = sorted(items, key=lambda it: len((it.get("text") or "")),
+                   reverse=True)
+    try:
+        from zzz_guide import _match_known_name
+        for it in items:
+            t = (it.get("text") or "").strip()
+            nm = _match_known_name(t)
+            if nm:
+                return nm
+    except Exception:
+        pass
+    for it in items:
+        t = (it.get("text") or "").strip()
+        if t and len(t) <= 12:
+            return t
+    return ""
+
+
 def select_agent(ui: Ui, m: Machine, name: str, verbose: bool = True) -> bool:
     """选中指定角色。**先用快的（养成指南网格），失败才退回老路**。
 
@@ -409,8 +459,18 @@ def select_agent(ui: Ui, m: Machine, name: str, verbose: bool = True) -> bool:
     #
     # ---- 老路 ----
 
+    # **点完要验证「左下角真的变成它了」**（2026-12-01）。
+    #
+    # `_select_once` 自己没这个验证 —— 实测它返回 True 而屏幕停在丽娜。
     if _select_once(ui, m, name, verbose):
-        return True
+        _now = shown_agent(ui.vs)
+        if not _now or _now == name or name in _now or _now in name:
+            return True
+        if verbose:
+            print(f"  ✘ `_select_once` 说成功了，但左下角是「{_now}」"
+                  f"（要的是「{name}」）—— 不算成功")
+    else:
+        return False
     if verbose:
         print("  第一次没选中，退回大世界重试")
     if not reset_to_world(ui):
