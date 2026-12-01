@@ -865,7 +865,8 @@ def main() -> int:
         # key 用 `convert`，不能借 `skill`（2026-12-01 修的）——
         # 借了会让 `--skip skill` 把「技能升级」一起跳掉。
         ("材料转化", "convert",
-         [str(HERE / "zzz_convert.py"), "--all", "--confirm"]
+         [str(HERE / "zzz_convert.py"), "--all", "--agent", args.agent,
+          "--confirm"]
          if not args.no_convert else None, 1800),
         # **顺序按用户的养成观定**（2026-12-01，用户原话）：
         #   「应该是先从等级到武器到技能到核心技能最后才是驱动盘，
