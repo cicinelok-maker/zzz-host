@@ -504,7 +504,7 @@ def main() -> int:
     ap.add_argument("--no-farm", action="store_true")
     ap.add_argument("--again", action="store_true",
                     help="今天已经刷过也要再刷（电量回满了想继续刷时用）")
-    ap.add_argument("--skip", default="", help="跳过的步骤，逗号分隔：wengine,level,skill,core,disc,farm")
+    ap.add_argument("--skip", default="", help="跳过的步骤，逗号分隔：wengine,level,skill,convert,core,disc,farm")
     ap.add_argument("--wengine-times", type=int, default=8, help="音擎批量轮数")
     ap.add_argument("--level-times", type=int, default=10, help="等级批量轮数")
     ap.add_argument("--need-skill", action="store_true", help="技能材料也不够")
@@ -569,7 +569,10 @@ def main() -> int:
     # `if "disc" not in skip` 仍为真 —— **一步都没跳过，而且没有任何提示**。
     #
     # 用户以为跳过了驱动盘，实际照跑。
-    _VALID_SKIP = {"wengine", "level", "skill", "core", "disc", "farm"}
+    #
+    # `convert` 是 2026-12-01 补的 —— 原来「材料转化」借用 `skill`，
+    # 于是 `--skip skill` 会把它和「技能升级」一起跳过（两个不相干的步骤）。
+    _VALID_SKIP = {"wengine", "level", "skill", "convert", "core", "disc", "farm"}
     skip = {s.strip() for s in args.skip.split(",") if s.strip()}
     _bad = skip - _VALID_SKIP
     if _bad:
@@ -849,7 +852,13 @@ def main() -> int:
                               str(args.wengine_times)], 4800),
         # **材料转化 = 升级时那个「转化获取」按钮**（2026-12-01）。
         # 默认跑，`--no-convert` 才跳过。理由见参数定义那里的注释。
-        ("材料转化", "skill",
+        #
+        # **key 必须用 `convert`，不能借 `skill`**（2026-12-01 修的）。
+        #
+        # 原来这两步共用 `"skill"`，而循环里是 `if key in skip: continue` ——
+        # 于是 `--skip skill` 会把**「材料转化」和「技能升级」一起跳过**。
+        # 两个不相干的步骤共用一个键，`--skip` 就没法单独控制任何一个。
+        ("材料转化", "convert",
          [str(HERE / "zzz_convert.py"), "--all", "--confirm"]
          if not args.no_convert else None, 1800),
         ("技能升级", "skill", [str(HERE / "zzz_skill.py"), "upgrade",
