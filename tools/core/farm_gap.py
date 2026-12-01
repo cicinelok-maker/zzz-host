@@ -159,6 +159,30 @@ def detect_needs(agent: str) -> dict:
     need = {"skill": False, "core": False, "level": False, "detail": []}
     S = BASE / "state"
 
+    # ---- **优先用游戏里的「养成材料明细」**（2026-12-01）----
+    #
+    # 那才是准确来源：`所需 / 已有 / 仍需` 三列，带材料名。
+    # 下面那套「读 state 猜」只在**没有明细缓存**时兜底。
+    #
+    # **`known=False` 不等于「不缺」** —— 那是「不知道」，必须继续往下兜底。
+    try:
+        from core import material_detail as _md
+        seg = _md.segment_needs(agent)
+        if seg.get("known"):
+            need["skill"] = bool(seg["skill"])
+            need["core"] = bool(seg["core"])
+            need["level"] = bool(seg["level"])
+            sn = _md.still_need(agent)
+            for k, v in sn.items():
+                if v > 0:
+                    need["detail"].append(f"{k}：还差 {v} 份")
+            need["_source"] = "养成材料明细"
+            need["_wengine"] = bool(seg.get("wengine"))
+            return need
+    except Exception as _e:
+        need["detail"].append(f"（材料明细读不了：{_e}，下面用 state 兜底）")
+
+
     # ---- 技能 ----
     try:
         f = S / "skill_status.json"
@@ -221,6 +245,7 @@ def detect_needs(agent: str) -> dict:
     except Exception:
         pass
 
+    need["_source"] = "state 推断"
     return need
 
 

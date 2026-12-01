@@ -77,7 +77,7 @@
 | `show_discs_v2.py` | 41 | 读盘结果展示 |
 | `cleanup_tools.py` | 270 | 工具清理（canonical 清单 → _legacy）　`参数 --apply` |
 
-## 八、核心库 `tools/core/`（49 个）
+## 八、核心库 `tools/core/`（50 个）
 
 | 模块 | 行数 | 职责 |
 |---|---|---|

@@ -731,6 +731,51 @@ def main() -> int:
             _snap_before = {}
             print(f"  （跑前快照失败：{_e}）")
 
+        # ============================================================
+        # **跑之前读一次真实的「养成材料明细」**（2026-12-01）
+        # ============================================================
+        #
+        # 游戏里那张表写得很清楚（所需 / 已有 / 仍需，带材料名），
+        # **是判断「材料够不够」的唯一准确来源。**
+        #
+        # 而在此之前 `farm_gap` 用的是 `materials.json` 的手写公式 +
+        # `state/inventory.json`（实测 0.2 KB，基本是空的）——
+        # 于是技能/核心技永远报「材料不足」。
+        #
+        # 读它要碰游戏（导航进养成指南、点面板、滚下去），
+        # **所以只在 `--run` 时读**；计划模式读缓存（见 `material_detail`）。
+        try:
+            from core import material_detail as _md0
+            from zzz_guide import (open_guide as _og0,
+                                   select_agent as _sa0,
+                                   switch_to_detail as _sd0,
+                                   read_detail_all as _rd0)
+            _vs0 = ui.vs if 'ui' in dir() else None
+            _ui0 = ui if 'ui' in dir() else None
+            if _ui0 is None:
+                # 新开一个 Ui（盘点阶段可能已经建过，这里兜底）
+                from core import Input as _I0, Ui as _U0, Vision as _V0
+                _ui0 = _U0(_V0(), _I0())
+            # **用 `read_detail_all` 而不是 `read_detail`**：
+            # 明细页一屏只放 1~2 节（升级&晋升 / 技能升级 / …），
+            # 不滚动只能读到第一节 —— 那技能/核心技的缺口就永远看不到。
+            # `read_detail_all` 内部自己滚动并合并，代价是慢一些。
+            if _og0(_ui0) and _sa0(_ui0, args.agent) and _sd0(_ui0):
+                _det = _rd0(_ui0)
+                if _det.get("分节"):
+                    _mp = _md0.save(args.agent, _det)
+                    _nsec = len(_det["分节"])
+                    _nmat = sum(len(x.get("材料") or [])
+                                for x in _det["分节"])
+                    print(f"  已读养成材料明细：{_nsec} 个分节 / {_nmat} 种材料"
+                          f" -> {_mp.relative_to(BASE)}")
+                else:
+                    print("  读了材料明细但一个分节都没解析出来（界面可能变了）")
+            else:
+                print("  读材料明细失败（导航/滚动没到位），下面用 state 兜底")
+        except Exception as _e:
+            print(f"  读材料明细异常（{type(_e).__name__}: {_e}），用 state 兜底")
+
         print("\n--- 缺口 + 电量规划 ---")
         try:
             from core.charge_plan import report as _crep

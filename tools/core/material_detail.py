@@ -1,0 +1,151 @@
+"""养成材料明细的读取与缓存。
+
+## 为什么需要（2026-12-01）
+
+游戏里「养成指南 → 养成材料计算 → 养成材料明细」那张表写得很清楚：
+
+```
+养成材料    所需    已有    仍需
+捍卫者认证章  30      2      28
+资深调查员记录 225    154     71
+```
+
+**这是判断「材料够不够」的唯一准确来源。**
+
+而在此之前，`farm_gap` 用的是：
+· `materials.json` 里的**手写公式**（经验值）
+· `state/inventory.json` —— 实测只有 **0.2 KB，基本是空的**
+
+于是「材料够不够」经常说不准，技能/核心技永远报「材料不足」。
+
+## 为什么要有缓存
+
+读明细**必须碰游戏**（要导航进养成指南、点面板、滚下去）。
+而 `zzz_daily` 的**计划模式契约是「1 秒，不碰游戏」**。
+
+所以分两层：
+
+· **跑的时候**（`--run`）：读一次真实的，存到
+  `state/material_detail_<agent>.json`
+· **计划的时候**：只读那份缓存，**过期就明说**，不去读游戏
+
+## 数据形状
+
+```json
+{
+  "_ts": "2026-12-01T07:45:00",
+  "_source": "养成指南·养成材料明细",
+  "分节": [
+    {"节": "代理人升级&晋升", "丁尼": "600,000",
+     "材料": [{"材料": "捍卫者认证章", "所需": 30, "已有": 2, "仍需": 28}]},
+    ...
+  ]
+}
+```
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import time
+
+BASE = pathlib.Path(__file__).resolve().parent.parent.parent
+STATE = BASE / "state"
+
+#: 超过这么久就当过期（小时）。游戏自己也说「仓库数据有 10 分钟延迟」，
+#: 所以没必要追得很紧；但超过一天肯定不能用来出计划。
+STALE_HOURS = 24.0
+
+
+def path_of(agent: str) -> pathlib.Path:
+    return STATE / f"material_detail_{agent}.json"
+
+
+def save(agent: str, detail: dict) -> pathlib.Path:
+    """把一次读到的明细存下来（原子写）。"""
+    from core import atomic as _aw
+    d = dict(detail or {})
+    d["_ts"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    d["_source"] = "养成指南·养成材料明细"
+    p = path_of(agent)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    _aw.write_json(p, d)
+    return p
+
+
+def load(agent: str) -> dict:
+    """读缓存。没有就返回 `{}`。"""
+    p = path_of(agent)
+    if not p.exists():
+        return {}
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def age_hours(agent: str) -> float | None:
+    """缓存多久之前的。没有返回 None。"""
+    d = load(agent)
+    ts = d.get("_ts") or ""
+    if not ts:
+        return None
+    try:
+        t0 = time.strptime(ts, "%Y-%m-%dT%H:%M:%S")
+        return (time.time() - time.mktime(t0)) / 3600.0
+    except Exception:
+        return None
+
+
+def still_need(agent: str) -> dict:
+    """把明细汇总成「每个分节还差多少」。
+
+    返回 `{分节名: 总缺口}`；`{}` 表示没有缓存或读不到。
+
+    **注意：`总缺口 == 0` 才是「这个分节材料够了」。**
+    空字典**不等于**够了 —— 那是「不知道」，调用方必须区分。
+    """
+    d = load(agent)
+    out = {}
+    for sec in (d.get("分节") or []):
+        name = sec.get("节") or ""
+        total = 0
+        for m in (sec.get("材料") or []):
+            try:
+                total += max(0, int(m.get("仍需") or 0))
+            except Exception:
+                continue
+        if name:
+            out[name] = total
+    return out
+
+
+def segment_needs(agent: str) -> dict:
+    """**用它替代 `detect_needs` 的猜**：按分节名判断哪个系统缺材料。
+
+    分节名是游戏原文（实测）：
+    · `代理人升级&晋升`   -> 角色等级
+    · `音擎` 相关          -> 武器
+    · `代理人技能升级`     -> 技能
+    · `核心技` 相关        -> 核心技
+
+    返回 `{"level": bool, "wengine": bool, "skill": bool, "core": bool,
+            "known": bool}`。
+
+    **`known=False` 表示没有缓存** —— 调用方不能把 `False` 当成「不缺」。
+    """
+    sn = still_need(agent)
+    if not sn:
+        return {"level": False, "wengine": False, "skill": False,
+                "core": False, "known": False}
+
+    def _hit(keys) -> bool:
+        return any(v > 0 for k, v in sn.items() if any(x in k for x in keys))
+
+    return {
+        "level": _hit(("升级", "晋升")),
+        "wengine": _hit(("音擎",)),
+        "skill": _hit(("技能",)),
+        "core": _hit(("核心技", "核心")),
+        "known": True,
+    }
