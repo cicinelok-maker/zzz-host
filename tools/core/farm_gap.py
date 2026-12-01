@@ -171,8 +171,25 @@ def detect_needs(agent: str) -> dict:
             if _w is not None:
                 need["_wengine"] = bool(_w)
                 _unknown.remove("wengine")
-            for k, v in _md.still_need(agent).items():
-                if v > 0:
+            # **报「还要刷几次」，不报「多少份」**（2026-12-01，用户指出）。
+            #
+            # 用户：「234 份材料有点太夸张了……看看材料之间相互转换的比例
+            #       再根据这些来刷本」
+            #
+            # 技能芯片分三档（基础/进阶/特化，3:1 转换），
+            # **各档的 `仍需` 直接相加没有意义** —— 174 份听起来要刷六次，
+            # 实际按转化折算是 **4 次**（110 特化 + 42/3 + 22/9 ≈ 126，每次 40）。
+            #
+            # 数字要能直接对应「花多少电」，不然它只是噪音。
+            _runs = _md.runs_by_section(agent)
+            _sn = _md.still_need(agent)
+            for k, v in _sn.items():
+                if v <= 0:
+                    continue
+                if k in _runs:
+                    need["detail"].append(
+                        f"{k}：还差 {v} 份，**还要刷 {_runs[k]} 次**")
+                else:
                     need["detail"].append(f"{k}：还差 {v} 份")
             need["_source"] = "养成材料明细"
             if not _unknown:

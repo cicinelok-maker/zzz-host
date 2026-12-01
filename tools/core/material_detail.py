@@ -208,3 +208,62 @@ def segment_needs(agent: str) -> dict:
         "core": _state(("核心技", "核心")),
         "known": True,
     }
+
+
+#: **只在这几个分节报「还要刷几次」**，因为只有它们的每次产出是量过的。
+#:
+#: 其它分节（代理人晋升 / 音擎）**不知道一次本给多少**，
+#: 硬报次数会得出「还差 99 份 -> 还要刷 99 次」这种荒谬结果（实测踩过）。
+#: **不知道就不报** —— 宁缺毋滥。
+KNOWN_PER_RUN = {"技能": 40}
+
+
+def runs_by_section(agent: str) -> dict:
+    """每个分节「还要刷几次本」。**只对产出量已知的分节返回**。
+
+    ## 为什么要跨节去重（2026-12-01 实测）
+
+    游戏在「代理人技能升级」那节里把整份计划又列了一遍，里面混着
+    等级材料（捍卫者认证章 28 / 资深调查员记录 71）和核心技材料
+    （高维数据：潜袭魅影 60）。
+
+    直接按那节算「等效最高档」得 294，除 40 得 **8 次** —— 虚高。
+    去重后只剩技能那三种：`110 + 42/3 + 22/9 ≈ 126`，除 40 = **4 次**。
+
+    ## 为什么不给所有分节都报
+
+    只有「技能芯片」的每次产出是量过的（模拟室 5 卡 × 每卡 8 个 = 40）。
+    **代理人晋升 / 音擎 一次本给多少我不知道** ——
+    硬报次数会算出「99 份 -> 99 次」，那是假的。
+
+    **不知道就不报，让调用方只显示份数。**
+    """
+    from core import material_convert as _mc
+
+    d = load(agent)
+    out = {}
+    counted: set[str] = set()
+
+    for sec in (d.get("分节") or []):
+        name = sec.get("节") or ""
+        if not name:
+            continue
+        items = []
+        for it in (sec.get("材料") or []):
+            key = _norm_name(str(it.get("材料") or ""))
+            if not key or key in counted:
+                continue
+            counted.add(key)
+            items.append(it)
+
+        per = 0
+        for k, v in KNOWN_PER_RUN.items():
+            if k in name:
+                per = v
+                break
+        if not per:
+            continue          # 产出量未知 -> 不报次数
+        n = _mc.runs_needed(items, per)
+        if n > 0:
+            out[name] = n
+    return out
