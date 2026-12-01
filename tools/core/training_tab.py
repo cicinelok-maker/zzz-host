@@ -44,39 +44,193 @@ SECTIONS = {
 }
 
 
-def read(ui) -> dict:
-    """读训练页，返回 `{系统: {"有": int, "需要": int}}`。
-
-    `ui` 是 `core.Ui`。**只读屏幕上已有的东西，不点任何「前往」。**
-    """
-    vs = ui.vs
-    vs.frame(force=True)
-    items = []
-    for it in vs.items((0, 0, 1920, 1080)):
+def _snapshot(vs):
+    """把当前屏的 (y, x, text) 排好序取出来。"""
+    out = []
+    for it in vs.items((300, 360, 1750, 1078)):
         t = (it.get("text") or "").strip()
         if t:
-            items.append((int(it.get("cy") or 0), int(it.get("cx") or 0), t))
+            out.append((int(it.get("cy") or 0), int(it.get("cx") or 0), t))
+    out.sort()
+    return out
 
+
+def _parse_screen(items) -> dict:
+    """一屏 -> `{系统: {"有","需要"}}`。"""
     out: dict = {}
-    # 进度条文本是 `28/137` 这种形状
-    prog = [(y, x, t) for y, x, t in items
-            if re.fullmatch(r"\d+\s*/\s*\d+", t.replace(" ", ""))]
-    # 分节标题：命中 SECTIONS 的那些
-    heads = [(y, x, t) for y, x, t in items if t in SECTIONS]
+    prog = []
+    heads = []
+    for y, x, t in items:
+        flat = t.replace(" ", "")
+        if re.fullmatch(r"\d+/\d+", flat):
+            prog.append((y, x, flat))
+        else:
+            # **分节名可能被屏幕边缘切掉一半**（实测出现 `区域巡防 特…`），
+            # 所以用「包含」而不是「相等」。
+            for _known_name in SECTIONS:
+                if _known_name in t:
+                    heads.append((y, x, _known_name))
+                    break
 
+    # 分节标题 + 它**下面**最近的进度条
     for hy, _hx, hname in heads:
-        # 找**同一行或下面最近**的那个进度条（y 差最小、且 >= 标题 y）
-        cands = [(abs(py - hy), py, pt) for py, _px, pt in prog if py >= hy - 10]
+        cands = [(py - hy, pt) for py, _px, pt in prog if py >= hy - 10]
         if not cands:
             continue
         cands.sort()
-        _d, _py, ptxt = cands[0]
-        a, _, b = ptxt.replace(" ", "").partition("/")
+        _d, ptxt = cands[0]
+        a, _, b = ptxt.partition("/")
         try:
             out[SECTIONS[hname]] = {"有": int(a), "需要": int(b)}
         except Exception:
             continue
-    return out
+
+    # **顶部横幅上的角色名**（2026-12-01 补：光看数字变化倒推「切没切」不可靠）
+    name = ""
+    try:
+        from core.agent_cfg import known as _known
+        names = sorted(_known(), key=len, reverse=True)
+    except Exception:
+        names = []
+    for y, x, t in items:
+        if y > 400:
+            continue
+        for nm in names:
+            if nm and nm in t:
+                name = t
+                break
+        if name:
+            break
+
+    # ---- **「驱动盘」那一节：直接给「该刷哪个本 + 多少电」（2026-12-01）----
+    #
+    # 滚下去之后露出的是：
+    #
+    #     驱动盘
+    #       伏龙与战车    [图标×2]   60    [前往]
+    #       猎手与凶兽    [图标×2]   60    [前往]
+    #
+    # **游戏直接说了「这个角色该刷哪两个盘本」** —— 不用我们再查
+    # `disc_meta.json` 的套装 -> 再查套装在哪个本。
+    #
+    # 而且给的是**两个本**，正好对应 `game_cfg.FARM_BOTH_DUNGEONS`
+    # （用户 2026-11-24：「两个副本一起刷，哪个盘子好用哪个」）。
+    #
+    # 这两条**没有进度条**（只有副本名 + 电量 + 前往），所以走另一套解析。
+    discs = []
+    try:
+        _dy = None
+        for y, _x, t in items:
+            if t == "驱动盘":
+                _dy = y
+                break
+        if _dy is not None:
+            # 拿已知副本名做锚（`dungeon_data.json` 里的区域巡防那一批）
+            known_d = _known_dungeons()
+            for y, _x, t in items:
+                if y <= _dy:
+                    continue
+                nm = None
+                if t in known_d:
+                    nm = t
+                else:
+                    for kd in known_d:
+                        if kd and kd in t:
+                            nm = kd
+                            break
+                if not nm:
+                    continue
+                # 同一行（y 差 30 内）的纯数字就是电量
+                cost = None
+                for y2, _x2, t2 in items:
+                    if abs(y2 - y) <= 30 and re.fullmatch(r"\d{1,3}", t2):
+                        cost = int(t2)
+                        break
+                if not any(d["副本"] == nm for d in discs):
+                    discs.append({"副本": nm, "电": cost})
+    except Exception:
+        discs = []
+
+    return {"系统": out, "角色": name, "驱动盘": discs}
+
+
+def _known_dungeons() -> list[str]:
+    """`dungeon_data.json` 里「区域巡防」那一批副本名，长的排前面（先匹配全名）。"""
+    try:
+        import json
+        p = pathlib.Path(__file__).resolve().parent.parent / "dungeon_data.json"
+        d = json.loads(p.read_text(encoding="utf-8"))
+        for key in ("区域巡防_全部", "区域巡防", "区域巡防_全部副本"):
+            v = d.get(key)
+            if isinstance(v, list) and v:
+                return sorted([str(x) for x in v], key=len, reverse=True)
+        # 兜底：从整套装的对照表里反推
+        names = set()
+        for k, v in (d.get("套装到副本") or {}).items():
+            if isinstance(v, str):
+                names.add(v)
+        return sorted(names, key=len, reverse=True)
+    except Exception:
+        return []
+
+
+def read(ui) -> dict:
+    """读训练页，**滚着读完所有分节**。返回 `{系统: {...}, 角色: str}`。
+
+    ## 为什么要滚动（2026-12-01，用户提醒：「那个面板能往下滑你知道吧」）
+
+    训练页一屏只放得下「实战模拟室」那两节（代理人晋升 / 代理人技能），
+    底部有个 ▼ 提示还能往下。**下面的三节才是关键**：
+
+        区域巡防    <- 驱动盘
+        专业挑战室  <- 核心技
+        恶名狩猎    <- 核心技 boss 材料
+
+    **不滚 = 只知道等级和技能，不知道磁盘和核心技。**
+    这正是之前「明细里没有 core / wengine」的另一半原因。
+
+    ## 滚法
+
+    `select_agent` 里逐屏找名字用的是 `wheel(-1, wait=1.4)` —— 那是唯一稳定过的参数。
+    **一次一格、等一会儿**，别甩。看到画面文本不再变就当到底了。
+    """
+    import time as _t
+
+    vs, inp = ui.vs, ui.inp
+    merged: dict = {}
+    all_discs: list = []
+    name = ""
+    last_sig = ""
+
+    # **滚 26 次**（2026-12-01 实测：一次 `wheel(-1)` 只移动约 35px，
+    # 一屏 600px 要 17 下。原来只滚 12 下，于是「区域巡防」那些分节
+    # 永远卡在屏幕边缘之外 —— 分节名被切掉一半，`in SECTIONS` 匹配不上）。
+    for _k in range(26):
+        vs.frame(force=True)
+        items = _snapshot(vs)
+        sig = "|".join(t for _y, _x, t in items)
+        one = _parse_screen(items)
+        for k, v in (one.get("系统") or {}).items():
+            merged[k] = v          # 后面的屏覆盖前面的（滚下去后更完整）
+        for d in (one.get("驱动盘") or []):
+            if not any(x["副本"] == d["副本"] for x in all_discs):
+                all_discs.append(d)
+        if one.get("角色") and not name:
+            name = one["角色"]
+
+        if sig == last_sig:
+            break                  # 画面没变 = 到底了
+        last_sig = sig
+
+        # **慢慢滚**：鼠标先移进面板，再一次一格
+        try:
+            inp.move(960, 800)
+            inp.wheel(-1, wait=1.4)
+        except Exception:
+            break
+        _t.sleep(0.4)
+
+    return {"系统": merged, "角色": name, "驱动盘": all_discs}
 
 
 def still_need(ui) -> dict:
