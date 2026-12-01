@@ -386,3 +386,149 @@ def score_visible(ui, agent: str, limit: int = 20) -> list:
         d = read_detail(ui)
         out.append(score_card(d, agent))
     return out
+
+# ---------------------------------------------------------------------------
+# 副属性词条勾选 + 符合数量
+# ---------------------------------------------------------------------------
+
+#: 副属性词条展开后能勾的词条（实测 10 个，坐标见 `_sub_boxes`）
+SUB_AFFIXES = (
+    "攻击力百分比", "暴击率",
+    "暴击伤害", "生命值",
+    "生命值百分比", "攻击力",
+    "防御力", "防御力百分比",
+    "穿透值", "异常精通",
+)
+
+#: 实测坐标（点「点击展开」之后）
+_SUB_BOXES = {
+    "攻击力百分比": [1424, 668], "暴击率": [1705, 669],
+    "暴击伤害": [1424, 726], "生命值": [1705, 727],
+    "生命值百分比": [1425, 784], "攻击力": [1705, 785],
+    "防御力": [1424, 842], "防御力百分比": [1705, 842],
+    "穿透值": [1425, 900], "异常精通": [1704, 900],
+}
+
+#: 「符合副属性词条数量」的 1/2/3/4 + 排除筛选
+_COUNT_BOXES = {1: [1334, 939], 2: [1428, 940],
+                3: [1523, 939], 4: [1617, 939]}
+_EXCLUDE_BOX = [1753, 939]
+
+
+def expand_sub_affixes(ui) -> bool:
+    """把「副属性词条」展开。**不展开就没有勾选框。**
+
+    返回 True = 展开成功（面板里出现了「点击收起」）。
+    """
+    vs, inp = ui.vs, ui.inp
+    scroll_to_bottom(ui)
+    vs.frame(force=True)
+
+    # **先定位「副属性词条」这个标题，再点它正下方那个「点击展开/收起」**
+    # （2026-12-01 修的）。
+    #
+    # 第一版直接 `find("点击展开", (1200,600,1920,860))` —— 而面板每次滚到的位置
+    # 不一样：实测两次进来看，坐标分别是 (1563,665) 和 (1563,824)。
+    # 写死区域就会漏。
+    #
+    # 改用「相对定位」：标题的 y + 约 50px 就是它的展开按钮。
+    _t = vs.find("副属性词条", (1120, 0, 1920, 1080))
+    if not _t:
+        # 词条那几项还没滚出来
+        return False
+    if "点击收起" in vs.text((1120, max(0, _t["cy"] - 20), 1920, _t["cy"] + 90)):
+        return True                      # 已经展开了
+
+    _btn = None
+    for it in vs.items((1200, _t["cy"] + 10, 1920, _t["cy"] + 110)):
+        if "点击" in (it.get("text") or ""):
+            _btn = {"cx": int(it.get("cx") or 0), "cy": int(it.get("cy") or 0)}
+            break
+    if not _btn:
+        return False
+    inp.click(_btn["cx"], _btn["cy"], wait=2.0)
+    vs.frame(force=True)
+    return "点击收起" in vs.text((1120, max(0, _t["cy"] - 20), 1920, _t["cy"] + 110))
+
+
+def pick_sub_affixes(ui, names) -> list:
+    """勾选给定的副属性词条。**返回实际勾上的名单。**
+
+    ## 为什么用实测坐标而不是「按文案找」（2026-12-01 改的）
+
+    第一版是 `vs.find(name, region)` 一个个找 —— 实测三个词条里只勾上了中间那个：
+
+        勾上: ['暴击伤害']        <- 暴击率和攻击力百分比都没勾上
+        而屏幕上三个都在（1425,669 / 1705,669 / 1425,727）
+
+    **点完第一下之后画面重绘，`vs.find` 拿到的是旧帧**，
+    后面两次都找不到 -> 静默跳过。
+
+    **而这一组坐标是从截图量的、10 个词条一次全量读出来的，可靠。**
+
+    ## 幂等
+
+    **不知道当前是勾着还是没勾**（勾上的按钮会变亮，但 OCR 读不出亮暗）。
+    **连调两次可能把已勾的取消掉。**
+    **所以调用前先 `reset(ui)`。**
+    """
+    vs, inp = ui.vs, ui.inp
+    vs.frame(force=True)
+    done = []
+    for nm in names:
+        xy = _SUB_BOXES.get(nm)
+        if not xy:
+            continue
+        # **点之前验一下这个词条确实在屏幕上** —— 不在就别盲点
+        hit = vs.find(nm, (1120, 500, 1920, 1000))
+        if not hit:
+            continue
+        inp.click(hit["cx"], hit["cy"], wait=1.1)
+        done.append(nm)
+        vs.frame(force=True)          # **每点一次都刷帧**，别用旧数据找下一个
+    return done
+
+
+def set_match_count(ui, n: int) -> bool:
+    """设「符合副属性词条数量」。`n` ∈ 1~4。
+
+    **`n=2` 是常用的**（至少 2 条有效副词条才值得升）。
+    """
+    if n not in _COUNT_BOXES:
+        return False
+    xy = _COUNT_BOXES[n]
+    ui.inp.click(xy[0], xy[1], wait=1.5)
+    ui.vs.frame(force=True)
+    return True
+
+
+def set_exclude_filter(ui, on: bool = True) -> bool:
+    """「排除筛选」—— 反过来：**排除掉符合的那些**。
+
+    **用途**：找「不值得留」的盘（给拆解用）。
+    """
+    xy = _EXCLUDE_BOX
+    ui.inp.click(xy[0], xy[1], wait=1.5)
+    ui.vs.frame(force=True)
+    return True
+
+
+def filter_for_agent(ui, agent: str, min_count: int = 2) -> dict:
+    """一条龙：按角色的有效副词条筛候选。
+
+        重置 -> 展开副属性 -> 勾有效副词条 -> 设符合数量 -> 回滚顶部
+
+    **这是给别的工具用的主入口。** 返回 `{"勾上": [...], "张数": int}`。
+    """
+    from core import agent_cfg
+    cfg = agent_cfg.cfg_of(agent) or {}
+    want = list(cfg.get("有效副词条") or [])
+    if not want:
+        return {"错误": f"「{agent}」没有配「有效副词条」", "勾上": [], "张数": 0}
+
+    reset(ui)
+    expand_sub_affixes(ui)
+    done = pick_sub_affixes(ui, want)
+    set_match_count(ui, min_count)
+    scroll_grid_to_top(ui)
+    return {"勾上": done, "张数": count_cards(ui)}
