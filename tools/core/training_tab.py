@@ -55,6 +55,32 @@ def _snapshot(vs):
     return out
 
 
+def _read_name(items) -> str:
+    """从整页 OCR 里认角色名。**只在顶部横幅还在视野里时有效。**
+
+    `training_tab` 的角色名有两处：
+    · 网格里是短名（`凯撒`）
+    · 训练页顶部横幅是全名（`凯撒 · 金`）
+
+    **两处都要认。** 认不出返回 `""`。
+    """
+    try:
+        from core.agent_cfg import known as _known
+        names = sorted(_known(), key=len, reverse=True)
+    except Exception:
+        names = []
+    if not names:
+        return ""
+    # 优先在 y<420 的区域找（横幅 / 网格名都在那）
+    for y, _x, t in items:
+        if y > 420:
+            continue
+        for nm in names:
+            if nm and nm in t:
+                return t
+    return ""
+
+
 def _parse_screen(items) -> dict:
     """一屏 -> `{系统: {"有","需要"}}`。"""
     out: dict = {}
@@ -86,21 +112,7 @@ def _parse_screen(items) -> dict:
             continue
 
     # **顶部横幅上的角色名**（2026-12-01 补：光看数字变化倒推「切没切」不可靠）
-    name = ""
-    try:
-        from core.agent_cfg import known as _known
-        names = sorted(_known(), key=len, reverse=True)
-    except Exception:
-        names = []
-    for y, x, t in items:
-        if y > 400:
-            continue
-        for nm in names:
-            if nm and nm in t:
-                name = t
-                break
-        if name:
-            break
+    name = _read_name(items)
 
     # ---- **「驱动盘」那一节：直接给「该刷哪个本 + 多少电」（2026-12-01）----
     #
@@ -201,6 +213,32 @@ def read(ui) -> dict:
     all_discs: list = []
     name = ""
     last_sig = ""
+
+    # **滚之前先全屏读一次名字**（2026-12-01 修的）。
+    #
+    # 角色横幅在页面顶部（y≈270），滚下去就没了。
+    # 而我为了读分节把扫描区收窄到 `y >= 360` —— **正好把横幅切在外面**，
+    # 于是滚完之后 `角色` 永远是空字符串。
+    #
+    # 现在：进函数先全屏扫一遍拿名字（只在有横幅时能拿到），
+    # 后面滚到哪都不影响。
+    # **注意形状**：`vs.items()` 返回的是字典列表，而 `_read_name` 要 `(y, x, t)`。
+    # 第一版直接把 `vs.items(...)` 传进去 —— 解包 `for y, _x, t in items`
+    # 对字典会抛异常，被 `except` 吞掉，`name` 永远是 `""`。
+    # **异常吞掉最容易掩盖这种「参数形状不对」的错。**
+    try:
+        vs.frame(force=True)
+        _raw = []
+        for it in vs.items((0, 0, 1920, 1080)):
+            _txt = (it.get("text") or "").strip()   # **别用 `_t`** ——
+            # 上面 `import time as _t` 已经占了这个名字，赋成字符串后
+            # 后面 `_t.sleep()` 就炸（实测 AttributeError: 'str' has no 'sleep'）
+            if _txt:
+                _raw.append((int(it.get("cy") or 0),
+                             int(it.get("cx") or 0), _txt))
+        name = _read_name(_raw) or ""
+    except Exception:
+        name = ""
 
     # **滚 26 次**（2026-12-01 实测：一次 `wheel(-1)` 只移动约 35px，
     # 一屏 600px 要 17 下。原来只滚 12 下，于是「区域巡防」那些分节
