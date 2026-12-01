@@ -126,11 +126,37 @@ def open_guide(ui: Ui) -> bool:
     #
     # 而这页有明显特征：「养成材料计算」那个面板标题，
     # 或者底部那排「基础/技能/装备」。
+    # **判据只能用「养成指南独有」的字**（2026-12-01 修的大坑）。
+    #
+    # 第一版我写了三个：
+    #
+    #     if ("养成材料计算" in _t0 or **"代理人攻略" in _t0**
+    #             or "方案概览" in _t0):
+    #         return True
+    #
+    # **而「代理人攻略」是装备页上的一个按钮** —— 于是停在装备页时这条直接命中，
+    # `open_guide` 返回 True，**实际压根没打开养成指南**。
+    #
+    # 用户问「你怎么确定养成指南选中的是凯撒」，我去截图为证，才发现：
+    #
+    #     open_guide: True
+    #     锚点: **装备页**          <- 根本没进去
+    #     current_agent() -> ''     <- 读不到名字
+    #
+    # **一个「快路径」返回了假成功，后面所有判断都建在沙上。**
+    #
+    # 现在只认「养成材料计算」和「方案概览」—— 那两个只在指南页出现。
+    # 并且**再用锚点复核一次**：`describe()` 必须真是「养成指南」相关。
     try:
         _t0 = ui.vs.text((0, 0, 1920, 400))
-        if ("养成材料计算" in _t0 or "代理人攻略" in _t0
-                or "方案概览" in _t0):
-            return True
+        if "养成材料计算" in _t0 or "方案概览" in _t0:
+            try:
+                from core import anchors as _A0
+                _pg = _A0.describe(ui.vs)
+                if "养成指南" in _pg:
+                    return True
+            except Exception:
+                return True       # 锚点不可用时退回文字判断
     except Exception:
         pass
     from core.machine import Machine
